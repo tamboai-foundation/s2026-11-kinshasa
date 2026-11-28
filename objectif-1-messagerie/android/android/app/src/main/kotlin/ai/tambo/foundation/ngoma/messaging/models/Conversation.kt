@@ -1,6 +1,6 @@
 package ai.tambo.foundation.ngoma.messaging.models
 
-import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.models.users.User
 import ai.tambo.tmodeler.field.advanced.EnumField
 import ai.tambo.tmodeler.field.advanced.ModelField
 import ai.tambo.tmodeler.field.advanced.TimeField

@@ -3,8 +3,10 @@ package ai.tambo.foundation.ngoma.messaging.controllers
 import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
 import ai.tambo.foundation.ngoma.messaging.models.Participant
-import ai.tambo.foundation.ngoma.users.models.Session
-import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.models.users.Session
+import ai.tambo.foundation.ngoma.models.users.User
+import ai.tambo.foundation.ngoma.models.users.UserStatus
+import ai.tambo.foundation.ngoma.utils.UserStatusHelper
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
@@ -186,7 +188,7 @@ object MessagingController {
             users.map { user ->
                 mapOf(
                     "id" to localId(user),
-                    "displayName" to user.name_,
+                    "displayName" to fullName(user),
                     "subtitle" to user.bio_.ifBlank { null },
                     "avatar" to null,
                 )
@@ -337,7 +339,7 @@ object MessagingController {
         val s = Session.tms.lambda
         val session = Session.tms.with(s).lazy().order(-s._id).sub(1, 0).build().toList().firstOrNull()
         val user: User? = if (session != null && session.currentUser.available()) orNull { session.currentUser_ } else null
-        if (user == null || isDeleted(user)) {
+        if (user == null || !UserStatusHelper.isUserActive(user)) {
             throw MessagingException(MessagingException.NOT_AUTHENTICATED, "Aucun utilisateur connecté")
         }
         return user
@@ -353,9 +355,13 @@ object MessagingController {
     context(_: TmsScope)
     private fun usersMatching(query: String, me: User): List<User> {
         val u = User.tms.lambda
-        val active = (u.deletedAt eq null) and (u._id ne localId(me))
-        val condition = if (query.isEmpty()) active else active and (u.name like "%$query%")
-        return User.tms.with(u).lazy().filter(condition).order(+u.name).sub(RECIPIENTS_PAGE, 0).build().toList()
+        val p = "%$query%"
+        val notMe = u._id ne localId(me)
+        val condition = if (query.isEmpty()) notMe else notMe and ((u.firstName like p) or (u.lastName like p))
+        // Le statut est dans la table UserStatus : on garde les comptes actifs ici, avant de couper la page.
+        return User.tms.with(u).lazy().filter(condition).order(+u.lastName).build().toList()
+            .filter { UserStatusHelper.isUserActive(it) }
+            .take(RECIPIENTS_PAGE)
     }
 
     context(_: TmsScope)
@@ -489,6 +495,7 @@ object MessagingController {
         )
     }
 
+    context(_: TmsScope)
     private fun messageDto(message: Message, me: User): Map<String, Any?> {
         val sender = message.sender_
         val isMine = localId(sender) == localId(me)
@@ -525,10 +532,14 @@ object MessagingController {
             null
         }
 
-    private fun isDeleted(user: User): Boolean = orNull { user.deletedAt_ } != null
+    context(_: TmsScope)
+    private fun isDeleted(user: User): Boolean = UserStatusHelper.getStatus(user) == UserStatus.DELETED
 
+    private fun fullName(user: User): String = "${user.firstName_} ${user.lastName_}".trim()
+
+    context(_: TmsScope)
     private fun displayName(user: User): String =
-        if (isDeleted(user)) "Compte supprimé" else user.name_
+        if (isDeleted(user)) "Compte supprimé" else fullName(user)
 
     private fun validText(text: String): String {
         val content = text.trim()
