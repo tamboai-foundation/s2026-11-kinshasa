@@ -6,16 +6,18 @@ import ai.tambo.foundation.ngoma.controllers.Profile
 import ai.tambo.foundation.ngoma.controllers.SignInResult
 import ai.tambo.foundation.ngoma.controllers.SignUpResult
 import ai.tambo.foundation.ngoma.controllers.UserController
+import ai.tambo.foundation.ngoma.flutterBridge.NGomaMethodChannel
 import ai.tambo.tmodeler.scheduler.TGate
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val CHANNEL = "com.ngoma/account"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        NGomaMethodChannel.register(flutterEngine)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             TGate.data {
