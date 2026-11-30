@@ -1,4 +1,4 @@
-package ai.tambo.foundation.ngoma.controllers
+package ai.tambo.foundation.ngoma.users.controllers
 
 sealed class SignUpResult {
     data class Success(val userId: Long, val email: String) : SignUpResult()
@@ -32,4 +32,4 @@ data class Profile(
     val createdAt: String
 )
 
-data class UserSummary(val userId: Long, val fullName: String)
+data class UserSummary(val userId: Long, val fullName: String, val bio: String)

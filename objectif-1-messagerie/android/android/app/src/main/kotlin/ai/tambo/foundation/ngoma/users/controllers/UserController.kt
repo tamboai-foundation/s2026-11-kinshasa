@@ -1,9 +1,9 @@
-package ai.tambo.foundation.ngoma.controllers
+package ai.tambo.foundation.ngoma.users.controllers
 
-import ai.tambo.foundation.ngoma.models.users.User
-import ai.tambo.foundation.ngoma.utils.AuthSession
-import ai.tambo.foundation.ngoma.utils.UserStatusHelper
-import ai.tambo.foundation.ngoma.utils.now
+import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.users.utils.AuthSession
+import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.like
 import ai.tambo.tmodeler.field.operation.unaryPlus
 import ai.tambo.tmodeler.ms.ext.filter
@@ -35,8 +35,8 @@ object UserController {
     context(_: TmsScope)
     fun searchUsers(query: String, limit: Int = 20, offset: Int = 0): List<UserSummary> {
         val q = query.trim()
-        if (q.length < 2) return emptyList()
-        val p = "%$q%"
+        if (q.isNotEmpty() && q.length < 2) return emptyList()
+        val p = if (q.isEmpty()) "%" else "%$q%"
         val u = User.tms.lambda
         return User.tms.with(u).lazy()
             .filter((u.lastName like p) or (u.firstName like p))
@@ -44,6 +44,6 @@ object UserController {
             .sub(limit, offset)
             .build()
             .filter { UserStatusHelper.isUserActive(it) }
-            .map { UserSummary(it._id_, "${it.firstName_} ${it.lastName_}") }
+            .map { UserSummary(it._id_, "${it.firstName_} ${it.lastName_}", it.bio_) }
     }
 }

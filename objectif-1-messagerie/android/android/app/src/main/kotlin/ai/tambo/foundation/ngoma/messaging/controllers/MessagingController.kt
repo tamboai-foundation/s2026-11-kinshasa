@@ -3,10 +3,11 @@ package ai.tambo.foundation.ngoma.messaging.controllers
 import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
 import ai.tambo.foundation.ngoma.messaging.models.Participant
-import ai.tambo.foundation.ngoma.models.users.Session
-import ai.tambo.foundation.ngoma.models.users.User
-import ai.tambo.foundation.ngoma.models.users.UserStatus
-import ai.tambo.foundation.ngoma.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.controllers.UserController
+import ai.tambo.foundation.ngoma.users.models.Session
+import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.users.models.UserStatus
+import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
