@@ -1,9 +1,9 @@
-package ai.tambo.foundation.ngoma.utils
+package ai.tambo.foundation.ngoma.users.utils
 
-import ai.tambo.foundation.ngoma.models.users.Credential
-import ai.tambo.foundation.ngoma.models.users.Session
-import ai.tambo.foundation.ngoma.models.users.User
-import ai.tambo.foundation.ngoma.models.users.UserStatus
+import ai.tambo.foundation.ngoma.users.models.Credential
+import ai.tambo.foundation.ngoma.users.models.Session
+import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.users.models.UserStatus
 import ai.tambo.tmodeler.field.operation.eq
 import ai.tambo.tmodeler.ms.ext.all
 import ai.tambo.tmodeler.ms.ext.filter

@@ -3,10 +3,11 @@ package ai.tambo.foundation.ngoma.messaging.controllers
 import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
 import ai.tambo.foundation.ngoma.messaging.models.Participant
-import ai.tambo.foundation.ngoma.models.users.Session
-import ai.tambo.foundation.ngoma.models.users.User
-import ai.tambo.foundation.ngoma.models.users.UserStatus
-import ai.tambo.foundation.ngoma.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.controllers.UserController
+import ai.tambo.foundation.ngoma.users.models.Session
+import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.users.models.UserStatus
+import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
@@ -98,7 +99,9 @@ object MessagingController {
         var conversations = myParticipations(me).map { it.conversation_ }
         val search = filter.search?.trim().orEmpty()
         if (search.isNotEmpty()) {
-            val matching = usersMatching(search, me).map { localId(it) }.toSet()
+            val matching = UserController.searchUsers(search, limit = RECIPIENTS_PAGE)
+                .map { it.userId }
+                .toSet()
             conversations = conversations.filter { conversation ->
                 conversation.title_.contains(search, ignoreCase = true) ||
                     otherParticipants(conversation, me).any { localId(it.user_) in matching }
@@ -183,13 +186,15 @@ object MessagingController {
     context(_: TmsScope)
     fun searchRecipients(query: String): Map<String, Any?> {
         val me = me()
-        val users = usersMatching(query.trim(), me)
+        val users = UserController.searchUsers(query, limit = RECIPIENTS_PAGE + 1)
+            .filter { it.userId != localId(me) }
+            .take(RECIPIENTS_PAGE)
         return page(
             users.map { user ->
                 mapOf(
-                    "id" to localId(user),
-                    "displayName" to fullName(user),
-                    "subtitle" to user.bio_.ifBlank { null },
+                    "id" to user.userId,
+                    "displayName" to user.fullName,
+                    "subtitle" to user.bio.ifBlank { null },
                     "avatar" to null,
                 )
             },
@@ -349,19 +354,6 @@ object MessagingController {
     private fun userById(id: Long): User? {
         val u = User.tms.lambda
         return User.tms.with(u).lazy().filter(u._id eq id).sub(1, 0).build().toList().firstOrNull()
-    }
-
-    /** Comptes actifs (sauf moi) dont le nom contient [query]. */
-    context(_: TmsScope)
-    private fun usersMatching(query: String, me: User): List<User> {
-        val u = User.tms.lambda
-        val p = "%$query%"
-        val notMe = u._id ne localId(me)
-        val condition = if (query.isEmpty()) notMe else notMe and ((u.firstName like p) or (u.lastName like p))
-        // Le statut est dans la table UserStatus : on garde les comptes actifs ici, avant de couper la page.
-        return User.tms.with(u).lazy().filter(condition).order(+u.lastName).build().toList()
-            .filter { UserStatusHelper.isUserActive(it) }
-            .take(RECIPIENTS_PAGE)
     }
 
     context(_: TmsScope)

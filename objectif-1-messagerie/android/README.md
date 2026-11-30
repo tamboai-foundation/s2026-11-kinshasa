@@ -17,14 +17,12 @@ Barre d'onglets en bas : **Messages**, **Vidéos**, **Personnes**, **Profil**.
 
 Code des nouveaux écrans : `lib/features/social/` ; modèles et ponts : `lib/core/platform/social/` (`UsersBridge`, `VideoBridge` et leurs mocks).
 
-## Mocks (niveau ui-bridge-TModeler)
-- Compte : `lib/core/platform/account/account_bridge_mock.dart` (tout identifiant/mot de passe connecte ; session dans SharedPreferences).
+## Ponts natifs et mocks
+- Compte : `accountBridgeProvider` utilise `AccountBridgeNative` et le canal `com.ngoma/account`, géré côté Kotlin par `users/flutterBridge/UserMethodChannel.kt`. `account_bridge_mock.dart` reste disponible.
 - Messagerie : branchée sur TModeler. `messaging_bridge_provider.dart` renvoie `MessagingBridgeNative` (canal `com.ngoma/messaging`, code Kotlin dans `android/app/src/main/kotlin/ai/tambo/foundation/ngoma/messaging/`). Le mock `messaging_bridge_mock.dart` reste disponible.
+- Personnes et vidéos : `lib/core/platform/social/social_bridge.dart` (`UsersBridge`, `VideoBridge`), actuellement avec les mocks de `social_bridge_mock.dart`.
 
-Pour passer à TModeler : implémenter `AccountBridge` / `MessagingBridge` avec TModeler et changer les providers.
-- Utilisateurs et vidéos : `lib/core/platform/social/social_bridge.dart` (`UsersBridge`, `VideoBridge`, providers `usersBridgeProvider` / `videoBridgeProvider`), mocks dans `social_bridge_mock.dart`.
-
-Les écrans ne changent pas : votre travail est de **concevoir vos modèles TModeler** (utilisateur, conversation, message, publication, commentaire, j'aime) puis d'écrire les implémentations des interfaces à partir de ces modèles. Les photos et vidéos choisies dans l'interface sont des fichiers : à enregistrer comme médias TModeler.
+Le code Kotlin du module utilisateur est regroupé dans `android/app/src/main/kotlin/ai/tambo/foundation/ngoma/users/` (`models/`, `controllers/`, `flutterBridge/`, `utils/`). La recherche des destinataires dans la messagerie réutilise `UserController.searchUsers`.
 
 ## TModeler
 - Dépendance Maven Central : `co.tamboai:TModeler:1.0.1` (`android/app/build.gradle.kts`).

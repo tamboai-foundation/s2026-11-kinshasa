@@ -1,4 +1,4 @@
-package ai.tambo.foundation.ngoma.models.users
+package ai.tambo.foundation.ngoma.users.models
 
 import ai.tambo.tmodeler.field.advanced.ModelField
 import ai.tambo.tmodeler.field.common.TextField

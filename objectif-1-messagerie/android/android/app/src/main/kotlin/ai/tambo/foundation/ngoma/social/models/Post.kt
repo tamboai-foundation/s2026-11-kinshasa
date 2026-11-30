@@ -1,7 +1,7 @@
 package ai.tambo.foundation.ngoma.social.models
 
 import ai.tambo.foundation.ngoma.media.models.Media
-import ai.tambo.foundation.ngoma.models.users.User
+import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.tmodeler.field.advanced.ModelField
 import ai.tambo.tmodeler.field.advanced.TimeField
 import ai.tambo.tmodeler.field.common.TextField

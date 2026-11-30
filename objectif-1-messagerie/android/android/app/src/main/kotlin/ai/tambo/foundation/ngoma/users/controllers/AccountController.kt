@@ -1,11 +1,11 @@
-package ai.tambo.foundation.ngoma.controllers
+package ai.tambo.foundation.ngoma.users.controllers
 
-import ai.tambo.foundation.ngoma.models.users.Credential
-import ai.tambo.foundation.ngoma.models.users.UserStatus
-import ai.tambo.foundation.ngoma.utils.AuthSession
-import ai.tambo.foundation.ngoma.utils.PasswordHasher
-import ai.tambo.foundation.ngoma.utils.UserStatusHelper
-import ai.tambo.foundation.ngoma.utils.now
+import ai.tambo.foundation.ngoma.users.models.Credential
+import ai.tambo.foundation.ngoma.users.models.UserStatus
+import ai.tambo.foundation.ngoma.users.utils.AuthSession
+import ai.tambo.foundation.ngoma.users.utils.PasswordHasher
+import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.eq
 import ai.tambo.tmodeler.ms.ext.filter
 import ai.tambo.tmodeler.ms.ext.lazy
