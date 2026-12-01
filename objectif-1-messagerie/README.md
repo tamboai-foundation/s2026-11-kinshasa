@@ -25,3 +25,4 @@ Le détail et l'état de vos tâches sont sur le site Foundation, dans « Mes t�
 - Elsy CHARLES
 - Sandratra Raoelison
 - Evan's Ambadiang
+- Sekou KOUROUMA
