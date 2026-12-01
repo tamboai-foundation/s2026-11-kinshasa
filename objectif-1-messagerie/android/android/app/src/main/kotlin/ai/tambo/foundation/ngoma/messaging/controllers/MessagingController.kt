@@ -45,8 +45,10 @@ object MessagingController {
 
     // ─── Capacités ──────────────────────────────────────────────────────────
 
+    // Un invité n'a aucune action : l'écran n'affiche pas « Écrire à quelqu'un ».
+    context(_: TmsScope)
     fun capabilities(): Map<String, Any?> = mapOf(
-        "features" to FEATURES,
+        "features" to if (meOrNull() == null) emptyList() else FEATURES,
         "reactions" to emptyList<String>(),
         "editWindowSeconds" to null,
         "maxAttachmentBytes" to null,
@@ -70,7 +72,7 @@ object MessagingController {
 
     context(_: TmsScope)
     private fun conversationsPage(cursor: ConversationCursor): Map<String, Any?> {
-        val me = me()
+        val me = meOrNull() ?: return page(emptyList(), false) // invité : boîte vide
         val kind = when (cursor.filter.kind) {
             null -> null
             "direct" -> Conversation.Kind.DIRECT
@@ -113,14 +115,14 @@ object MessagingController {
 
     context(_: TmsScope)
     fun getUnreadCount(): Long {
-        val me = me()
+        val me = meOrNull() ?: return 0L
         return myParticipations(me).sumOf { unreadCount(it.conversation_, me) }
     }
 
     /** Non lus par sorte de conversation (onglets Privées / Groupes). */
     context(_: TmsScope)
     fun getUnreadCountsByKind(): Map<String, Any?> {
-        val me = me()
+        val me = meOrNull() ?: return mapOf("direct" to 0L, "group" to 0L, "channel" to 0L)
         var direct = 0L
         var group = 0L
         for (participation in myParticipations(me)) {
@@ -340,14 +342,16 @@ object MessagingController {
 
     /** L'utilisateur connecté (lu dans Session, rempli par le module 1). */
     context(_: TmsScope)
-    private fun me(): User {
+    private fun me(): User =
+        meOrNull() ?: throw MessagingException(MessagingException.NOT_AUTHENTICATED, "Aucun utilisateur connecté")
+
+    /** null = invité (personne de connecté, ou compte non actif). */
+    context(_: TmsScope)
+    private fun meOrNull(): User? {
         val s = Session.tms.lambda
         val session = Session.tms.with(s).lazy().order(-s._id).sub(1, 0).build().toList().firstOrNull()
         val user: User? = if (session != null && session.currentUser.available()) orNull { session.currentUser_ } else null
-        if (user == null || !UserStatusHelper.isUserActive(user)) {
-            throw MessagingException(MessagingException.NOT_AUTHENTICATED, "Aucun utilisateur connecté")
-        }
-        return user
+        return if (user != null && UserStatusHelper.isUserActive(user)) user else null
     }
 
     context(_: TmsScope)

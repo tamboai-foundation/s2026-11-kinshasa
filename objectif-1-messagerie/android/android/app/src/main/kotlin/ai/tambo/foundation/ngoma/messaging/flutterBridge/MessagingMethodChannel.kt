@@ -44,7 +44,7 @@ object MessagingMethodChannel {
         // Liste concernée (inbox:all, conversation:12…) : sert à retrouver la page suivante.
         val scope = call.argString("scope") ?: "background"
         when (call.method) {
-            "getCapabilities" -> result.success(MessagingController.capabilities())
+            "getCapabilities" -> data(call, result) { MessagingController.capabilities() }
 
             // Historique des conversations
             "loadConversations" -> data(call, result) {
