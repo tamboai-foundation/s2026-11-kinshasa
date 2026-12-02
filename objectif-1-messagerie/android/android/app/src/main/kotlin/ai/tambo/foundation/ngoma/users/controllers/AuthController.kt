@@ -4,7 +4,7 @@ import ai.tambo.foundation.ngoma.users.models.Credential
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
 import ai.tambo.foundation.ngoma.users.utils.PasswordHasher
-import ai.tambo.foundation.ngoma.users.utils.isDeleted
+import ai.tambo.foundation.ngoma.users.utils.accountStatus
 import ai.tambo.foundation.ngoma.users.utils.normalizeEmail
 import ai.tambo.foundation.ngoma.users.utils.normalizePhone
 import ai.tambo.foundation.ngoma.users.utils.now
@@ -71,7 +71,12 @@ object AuthController {
         if (!credential.user.available()) return SignInResult.InvalidCredentials
 
         val user = credential.user_
-        if (user.isDeleted()) return SignInResult.AccountDeleted
+        // Chaque état a sa réponse : un nouvel état oblige à compléter ce when
+        when (user.accountStatus) {
+            User.Status.ACTIVE -> Unit
+            User.Status.BLOCKED -> return SignInResult.AccountBlocked
+            User.Status.DELETED -> return SignInResult.AccountDeleted
+        }
 
         AuthSession.signIn(user)
         return SignInResult.Success(user._id_)

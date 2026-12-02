@@ -36,7 +36,7 @@ object UserController {
         val q = query.trim()
         val p = "%$q%"
         val u = User.tms.lambda
-        var condition = ((u.name like p) or (u.bio like p)) and (u.deletedAt eq null)
+        var condition = ((u.name like p) or (u.bio like p)) and (u.status eq User.Status.ACTIVE.name)
         if (excludeUserId != null) condition = condition and (u._id ne excludeUserId)
         return User.tms.with(u).lazy()
             .filter(condition)

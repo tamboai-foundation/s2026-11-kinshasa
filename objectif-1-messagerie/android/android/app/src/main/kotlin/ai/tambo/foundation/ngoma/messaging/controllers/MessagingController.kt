@@ -6,6 +6,7 @@ import ai.tambo.foundation.ngoma.messaging.models.Participant
 import ai.tambo.foundation.ngoma.users.controllers.UserController
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
+import ai.tambo.foundation.ngoma.users.utils.isActive
 import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
@@ -154,7 +155,7 @@ object MessagingController {
     fun openDirectConversation(recipientId: Long): Map<String, Any?> {
         val me = me()
         val recipient = userById(recipientId)
-        if (recipient == null || recipient.isDeleted() || localId(recipient) == localId(me)) {
+        if (recipient == null || !recipient.isActive() || localId(recipient) == localId(me)) {
             throw MessagingException(MessagingException.RECIPIENT_NOT_FOUND, "Destinataire introuvable")
         }
         val existing = myParticipations(me)
@@ -432,13 +433,13 @@ object MessagingController {
             .order(-m._id).sub(1, 0).build().toList().firstOrNull()
     }
 
-    /** En DIRECT, on ne peut plus écrire à un compte supprimé. */
+    /** En DIRECT, on ne peut plus écrire à un compte bloqué ou supprimé. */
     context(_: TmsScope)
     private fun canSend(conversation: Conversation, me: User): Boolean {
         if (participationOf(conversation, me) == null) return false
         if (conversation.kind_ != Conversation.Kind.DIRECT) return true
         val other = otherParticipants(conversation, me).firstOrNull()?.user_ ?: return false
-        return !other.isDeleted()
+        return other.isActive()
     }
 
     // ─── Données envoyées à l'écran ────────────────────────────────────────

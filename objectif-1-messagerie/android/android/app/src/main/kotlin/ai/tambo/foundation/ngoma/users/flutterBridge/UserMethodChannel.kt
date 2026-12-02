@@ -59,6 +59,7 @@ object UserMethodChannel {
             when (AuthController.signIn(identifier, password)) {
                 is SignInResult.Success -> session()
                 SignInResult.InvalidCredentials -> Reply.Error("INVALID_CREDENTIALS", "Identifiant ou mot de passe incorrect.")
+                SignInResult.AccountBlocked -> Reply.Error("ACCOUNT_BLOCKED", "Votre compte a été bloqué.")
                 SignInResult.AccountDeleted -> Reply.Error("ACCOUNT_DELETED", "Ce compte a été supprimé.")
             }
         }

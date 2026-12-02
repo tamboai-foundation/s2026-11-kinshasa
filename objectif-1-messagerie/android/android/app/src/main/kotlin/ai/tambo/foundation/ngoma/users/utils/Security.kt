@@ -25,10 +25,22 @@ internal fun normalizeEmail(mail: String) = mail.trim().lowercase()
 // Garde les chiffres et le « + » : « +237 6 99 » et « +237699 » donnent le même numéro
 internal fun normalizePhone(phone: String) = phone.trim().filter { it.isDigit() || it == '+' }
 
-// Un compte supprimé garde sa ligne (ses messages gardent leur auteur), avec deletedAt rempli
-fun User.isDeleted(): Boolean = deletedAt.exists()
+// État du compte, lu dans User.status
+val User.accountStatus: User.Status get() = User.Status.fromText(status_)
 
-fun User.isActive(): Boolean = !isDeleted()
+fun User.isActive(): Boolean = accountStatus == User.Status.ACTIVE
+fun User.isBlocked(): Boolean = accountStatus == User.Status.BLOCKED
+fun User.isDeleted(): Boolean = accountStatus == User.Status.DELETED
+
+// Seul moyen de changer l'état : garde la date du changement ; false si ce changement est interdit
+fun User.changeStatus(next: User.Status): Boolean {
+    if (!accountStatus.canChangeTo(next)) return false
+    val time = now()
+    status_ = next.name
+    statusAt_ = time
+    updatedAt_ = time
+    return true
+}
 
 object PasswordHasher {
     fun hash(password: String): String {
@@ -58,13 +70,15 @@ object AuthSession {
         return Session.tms.with(s).lazy().order(-s._id).sub(1, 0).build().toList().firstOrNull()
     }
 
-    // null = invité : personne n'est connecté, ou le compte n'est plus actif
+    // null = invité : personne n'est connecté, ou le compte n'est plus actif (sa session est alors fermée)
     context(_: TmsScope)
     fun currentUser(): User? {
         val session = currentSession() ?: return null
         if (!session.currentUser.available()) return null
         val user = session.currentUser_
-        return if (user.isActive()) user else null
+        if (user.isActive()) return user
+        signOut()
+        return null
     }
 
     context(_: TmsScope)

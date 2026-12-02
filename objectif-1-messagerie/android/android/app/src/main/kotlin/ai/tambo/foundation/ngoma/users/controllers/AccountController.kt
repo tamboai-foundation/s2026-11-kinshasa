@@ -1,8 +1,10 @@
 package ai.tambo.foundation.ngoma.users.controllers
 
 import ai.tambo.foundation.ngoma.users.models.Credential
+import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
 import ai.tambo.foundation.ngoma.users.utils.PasswordHasher
+import ai.tambo.foundation.ngoma.users.utils.changeStatus
 import ai.tambo.foundation.ngoma.users.utils.normalizeEmail
 import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.eq
@@ -48,9 +50,7 @@ object AccountController {
     context(_: TmsScope)
     fun deleteAccount(): ActionResult {
         val user = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
-        val time = now()
-        user.deletedAt_ = time
-        user.updatedAt_ = time
+        if (!user.changeStatus(User.Status.DELETED)) return ActionResult.InvalidInput
         user.update()
         AuthSession.signOut()
         return ActionResult.Success

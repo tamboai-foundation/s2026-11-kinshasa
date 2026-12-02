@@ -10,6 +10,7 @@ sealed class SignUpResult {
 sealed class SignInResult {
     data class Success(val userId: Long) : SignInResult()
     object InvalidCredentials : SignInResult()
+    object AccountBlocked : SignInResult()
     object AccountDeleted : SignInResult()
 }
 
