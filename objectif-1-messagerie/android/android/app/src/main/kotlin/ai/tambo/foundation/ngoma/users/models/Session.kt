@@ -6,7 +6,7 @@ import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.Tms
 
 class Session : TModel<Session>() {
-    var currentUser = ModelField(User::class)
+    var currentUser = ModelField(User::class).nullable()   // vide = personne n'est connecté
 
     @TMignore var currentUser_ by currentUser
 
