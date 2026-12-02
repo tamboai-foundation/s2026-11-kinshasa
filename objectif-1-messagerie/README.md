@@ -26,3 +26,4 @@ Le détail et l'état de vos tâches sont sur le site Foundation, dans « Mes t�
 - Sandratra Raoelison
 - Evan's Ambadiang
 - Sekou KOUROUMA
+- Mélanie BANAG YAKAM
