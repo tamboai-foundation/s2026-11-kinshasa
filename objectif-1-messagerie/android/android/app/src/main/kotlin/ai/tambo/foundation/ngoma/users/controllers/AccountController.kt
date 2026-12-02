@@ -46,12 +46,14 @@ object AccountController {
         return ActionResult.Success
     }
 
-    // suppression logique (UsersBridge.deleteAccount) : la ligne reste, pour que ses messages gardent leur auteur
+    // Supprimer le compte : la ligne User reste (ses messages gardent leur auteur), l'email et le téléphone sont libérés
     context(_: TmsScope)
     fun deleteAccount(): ActionResult {
         val user = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
         if (!user.changeStatus(User.Status.DELETED)) return ActionResult.InvalidInput
+        user.phone_ = ""   // le numéro peut resservir pour une nouvelle inscription
         user.update()
+        AuthSession.loginOf(user)?.delete()   // l'email se libère et le mot de passe est effacé
         AuthSession.signOut()
         return ActionResult.Success
     }
