@@ -284,7 +284,7 @@ object MessagingController {
         conversation.update()
         // Mon propre message ne compte pas comme non lu pour moi.
         participationOf(conversation, me)?.let {
-            it.lastReadAt_ = now
+            it.lastReadMessage_ = message
             it.update()
         }
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
@@ -323,13 +323,14 @@ object MessagingController {
         MessagingSignals.emit(MessagingSignals.UNREAD)
     }
 
-    /** Ouvrir la conversation met lastReadAt à maintenant : plus de non lus. */
+    /** Ouvrir la conversation : son dernier message devient mon dernier message lu. */
     context(_: TmsScope)
     fun markConversationRead(conversationId: Long) {
         val me = me()
         val conversation = conversationOf(conversationId, me)
         val participation = participationOf(conversation, me) ?: return
-        participation.lastReadAt_ = now()
+        val last = lastMessage(conversation) ?: return
+        participation.lastReadMessage_ = last
         participation.update()
         MessagingSignals.emit(MessagingSignals.UNREAD)
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
@@ -409,14 +410,18 @@ object MessagingController {
         return message
     }
 
+    /** Non lus = messages des autres, non supprimés, arrivés après mon dernier message lu. */
     context(_: TmsScope)
     private fun unreadCount(conversation: Conversation, me: User): Long {
-        val lastReadAt = participationOf(conversation, me)?.let { orNull { it.lastReadAt_ } }
+        val participation = participationOf(conversation, me)
+        val lastReadId = participation
+            ?.takeIf { it.lastReadMessage.available() }
+            ?.let { localId(it.lastReadMessage_) } ?: 0L
         val m = Message.tms.lambda
-        val condition = (m.conversation eq conversation) and (m.sender ne me) and (m.deletedAt eq null)
-        val messages = Message.tms.with(m).lazy().filter(condition).build().toList()
-        return if (lastReadAt == null) messages.size.toLong()
-        else messages.count { it.sentAt_ > lastReadAt }.toLong()
+        // Tout le filtre est dans la requête : _id croît avec l'ordre d'envoi.
+        val condition = (m.conversation eq conversation) and (m.sender ne me) and
+            (m.deletedAt eq null) and (m._id gt lastReadId)
+        return Message.tms.with(m).lazy().filter(condition).build().size.toLong()
     }
 
     context(_: TmsScope)

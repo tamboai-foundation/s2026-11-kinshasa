@@ -56,10 +56,10 @@ object NGomaTm {
         Session.tms.commit()
         // Socle commun · Médias
         Media.tms.commit()
-        // Module 2 · Conversations et messages
+        // Module 2 · Conversations et messages (Participant pointe vers Message : Message d'abord)
         Conversation.tms.commit()
-        Participant.tms.commit()
         Message.tms.commit()
+        Participant.tms.commit()
         // Module 3 · Publications et interactions
         Post.tms.commit()
         PostLike.tms.commit()
