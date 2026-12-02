@@ -27,8 +27,7 @@ class User : TModel<User>() {
     var name      = TextField().default("")   // « Nom complet » saisi à l'inscription
     var bio       = TextField().default("")
     var phone     = TextField().default("")   // sert aussi d'identifiant de connexion
-    var status    = TextField().default(Status.ACTIVE.name)   // à lire avec user.accountStatus
-    var statusAt  = TimeField().nullable()    // date du dernier changement d'état (ex. date de suppression)
+    var status    = TextField().default(Status.ACTIVE.name)   // état actuel, à lire avec user.accountStatus ; ses changements datés sont dans UserStatusChange
     var joinedAt  = TimeField()
     var updatedAt = TimeField().nullable()
 
@@ -36,7 +35,6 @@ class User : TModel<User>() {
     @TMignore var bio_       by bio
     @TMignore var phone_     by phone
     @TMignore var status_    by status
-    @TMignore var statusAt_  by statusAt
     @TMignore var joinedAt_  by joinedAt
     @TMignore var updatedAt_ by updatedAt
 

@@ -7,6 +7,7 @@ import ai.tambo.foundation.ngoma.messaging.models.Participant
 import ai.tambo.foundation.ngoma.users.models.Credential
 import ai.tambo.foundation.ngoma.users.models.Session
 import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.users.models.UserStatusChange
 import ai.tambo.foundation.ngoma.social.models.Comment
 import ai.tambo.foundation.ngoma.social.models.CommentLike
 import ai.tambo.foundation.ngoma.social.models.Post
@@ -22,7 +23,7 @@ import android.app.Application
  */
 object NGomaTm {
     /** Increment to restart every device from an empty database. */
-    const val DB_VERSION = 5
+    const val DB_VERSION = 6
 
     private var started = false
 
@@ -54,6 +55,7 @@ object NGomaTm {
         User.tms.commit()
         Credential.tms.commit()
         Session.tms.commit()
+        UserStatusChange.tms.commit()
         // Socle commun · Médias
         Media.tms.commit()
         // Module 2 · Conversations et messages (Participant pointe vers Message : Message d'abord)

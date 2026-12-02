@@ -3,6 +3,7 @@ package ai.tambo.foundation.ngoma.users.utils
 import ai.tambo.foundation.ngoma.users.models.Credential
 import ai.tambo.foundation.ngoma.users.models.Session
 import ai.tambo.foundation.ngoma.users.models.User
+import ai.tambo.foundation.ngoma.users.models.UserStatusChange
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
 import ai.tambo.tmodeler.scheduler.TmsScope
@@ -32,13 +33,20 @@ fun User.isActive(): Boolean = accountStatus == User.Status.ACTIVE
 fun User.isBlocked(): Boolean = accountStatus == User.Status.BLOCKED
 fun User.isDeleted(): Boolean = accountStatus == User.Status.DELETED
 
-// Seul moyen de changer l'état : garde la date du changement ; false si ce changement est interdit
+// Seul moyen de changer l'état : enregistre le compte et ajoute une ligne d'historique ; false si ce changement est interdit
+context(_: TmsScope)
 fun User.changeStatus(next: User.Status): Boolean {
     if (!accountStatus.canChangeTo(next)) return false
     val time = now()
     status_ = next.name
-    statusAt_ = time
     updatedAt_ = time
+    update()
+    UserStatusChange().also {
+        it.user_      = this@changeStatus
+        it.status_    = next.name
+        it.changedAt_ = time
+        it.save()
+    }
     return true
 }
 
