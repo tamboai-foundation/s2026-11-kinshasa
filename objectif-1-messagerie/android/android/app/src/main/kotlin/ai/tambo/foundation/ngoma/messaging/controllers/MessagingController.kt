@@ -72,18 +72,11 @@ object MessagingController {
     context(_: TmsScope)
     private fun conversationsPage(cursor: ConversationCursor): Map<String, Any?> {
         val me = meOrNull() ?: return page(emptyList(), false) // invité : boîte vide
-        val kind = when (cursor.filter.kind) {
-            null -> null
-            "direct" -> Conversation.Kind.DIRECT
-            "group" -> Conversation.Kind.GROUP
-            else -> return page(emptyList(), false) // pas de canaux
-        }
         val ids = myConversationIds(me, cursor.filter)
         if (ids.isEmpty()) return page(emptyList(), false)
         val c = Conversation.tms.lambda
-        val condition = if (kind == null) (c._id into ids) else (c._id into ids) and (c.kind eq kind)
         val items = Conversation.tms.with(c).lazy()
-            .filter(condition)
+            .filter(c._id into ids)
             .order(-c.lastMessageAt)
             .sub(CONVERSATIONS_PAGE, cursor.offset)
             .build()
@@ -97,7 +90,15 @@ object MessagingController {
         // Pas d'archives ni de conversations de service (non demandé).
         if (filter.archived) return emptyList()
         if (filter.service != null && filter.service != "other") return emptyList()
+        // Le type se compare ici : TModeler 1.0.1 ne met pas de guillemets à une énumération dans un filtre.
+        val kind = when (filter.kind) {
+            null -> null
+            "direct" -> Conversation.Kind.DIRECT
+            "group" -> Conversation.Kind.GROUP
+            else -> return emptyList() // pas de canaux
+        }
         var conversations = myParticipations(me).map { it.conversation_ }
+        if (kind != null) conversations = conversations.filter { it.kind_ == kind }
         val search = filter.search?.trim().orEmpty()
         if (search.isNotEmpty()) {
             val matching = UserController.searchUsers(search, limit = RECIPIENTS_PAGE)
