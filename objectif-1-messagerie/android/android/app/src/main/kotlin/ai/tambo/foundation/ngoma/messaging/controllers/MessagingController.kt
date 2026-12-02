@@ -4,10 +4,9 @@ import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
 import ai.tambo.foundation.ngoma.messaging.models.Participant
 import ai.tambo.foundation.ngoma.users.controllers.UserController
-import ai.tambo.foundation.ngoma.users.models.Session
 import ai.tambo.foundation.ngoma.users.models.User
-import ai.tambo.foundation.ngoma.users.models.UserStatus
-import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.utils.AuthSession
+import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
@@ -154,7 +153,7 @@ object MessagingController {
     fun openDirectConversation(recipientId: Long): Map<String, Any?> {
         val me = me()
         val recipient = userById(recipientId)
-        if (recipient == null || isDeleted(recipient) || localId(recipient) == localId(me)) {
+        if (recipient == null || recipient.isDeleted() || localId(recipient) == localId(me)) {
             throw MessagingException(MessagingException.RECIPIENT_NOT_FOUND, "Destinataire introuvable")
         }
         val existing = myParticipations(me)
@@ -188,14 +187,12 @@ object MessagingController {
     context(_: TmsScope)
     fun searchRecipients(query: String): Map<String, Any?> {
         val me = me()
-        val users = UserController.searchUsers(query, limit = RECIPIENTS_PAGE + 1)
-            .filter { it.userId != localId(me) }
-            .take(RECIPIENTS_PAGE)
+        val users = UserController.searchUsers(query, limit = RECIPIENTS_PAGE, excludeUserId = localId(me))
         return page(
             users.map { user ->
                 mapOf(
                     "id" to user.userId,
-                    "displayName" to user.fullName,
+                    "displayName" to user.name,
                     "subtitle" to user.bio.ifBlank { null },
                     "avatar" to null,
                 )
@@ -347,12 +344,7 @@ object MessagingController {
 
     /** null = invité (personne de connecté, ou compte non actif). */
     context(_: TmsScope)
-    private fun meOrNull(): User? {
-        val s = Session.tms.lambda
-        val session = Session.tms.with(s).lazy().order(-s._id).sub(1, 0).build().toList().firstOrNull()
-        val user: User? = if (session != null && session.currentUser.available()) orNull { session.currentUser_ } else null
-        return if (user != null && UserStatusHelper.isUserActive(user)) user else null
-    }
+    private fun meOrNull(): User? = AuthSession.currentUser()
 
     context(_: TmsScope)
     private fun userById(id: Long): User? {
@@ -440,7 +432,7 @@ object MessagingController {
         if (participationOf(conversation, me) == null) return false
         if (conversation.kind_ != Conversation.Kind.DIRECT) return true
         val other = otherParticipants(conversation, me).firstOrNull()?.user_ ?: return false
-        return !isDeleted(other)
+        return !other.isDeleted()
     }
 
     // ─── Données envoyées à l'écran ────────────────────────────────────────
@@ -457,7 +449,7 @@ object MessagingController {
         }
         val subtitle = when {
             isGroup -> "${others.size + 1} participants"
-            peer == null || isDeleted(peer) -> ""
+            peer == null || peer.isDeleted() -> ""
             else -> peer.bio_
         }
         val last = lastMessage(conversation)
@@ -528,14 +520,8 @@ object MessagingController {
             null
         }
 
-    context(_: TmsScope)
-    private fun isDeleted(user: User): Boolean = UserStatusHelper.getStatus(user) == UserStatus.DELETED
-
-    private fun fullName(user: User): String = "${user.firstName_} ${user.lastName_}".trim()
-
-    context(_: TmsScope)
     private fun displayName(user: User): String =
-        if (isDeleted(user)) "Compte supprimé" else fullName(user)
+        if (user.isDeleted()) "Compte supprimé" else user.name_
 
     private fun validText(text: String): String {
         val content = text.trim()
