@@ -405,7 +405,7 @@ object MessagingController {
             .toList()
             .firstOrNull()
             ?: throw MessagingException(MessagingException.MESSAGE_NOT_FOUND, "Message introuvable")
-        if (localId(message.sender_) != localId(me) || orNull { message.deletedAt_ } != null) {
+        if (localId(message.sender_) != localId(me) || message.deletedAt.exists()) {
             throw MessagingException(MessagingException.ACTION_NOT_ALLOWED, "Seul l'auteur modifie ou supprime son message")
         }
         return message
@@ -468,7 +468,7 @@ object MessagingController {
             "title" to title,
             "subtitle" to subtitle,
             "avatar" to null,
-            "lastMessage" to last?.let { if (orNull { it.deletedAt_ } != null) "Message supprimé" else it.content_ },
+            "lastMessage" to last?.let { if (it.deletedAt.exists()) "Message supprimé" else it.content_ },
             "lastMessageAt" to last?.let { iso(it.sentAt_) },
             "lastMessageIsMine" to lastIsMine,
             "lastMessageDelivery" to if (lastIsMine) "sent" else null,
@@ -493,7 +493,7 @@ object MessagingController {
     private fun messageDto(message: Message, me: User): Map<String, Any?> {
         val sender = message.sender_
         val isMine = localId(sender) == localId(me)
-        val isDeleted = orNull { message.deletedAt_ } != null
+        val isDeleted = message.deletedAt.exists()
         val clientId = message.clientMessageId_
         return mapOf(
             "id" to localId(message),
@@ -504,7 +504,7 @@ object MessagingController {
             "senderLabel" to displayName(sender),
             "isMine" to isMine,
             "createdAt" to iso(message.sentAt_),
-            "editedAt" to orNull { message.editedAt_ }?.let { iso(it) },
+            "editedAt" to if (message.editedAt.exists()) iso(message.editedAt_) else null,
             "isDeleted" to isDeleted,
             "isForwarded" to false,
             "delivery" to "sent",
@@ -518,13 +518,6 @@ object MessagingController {
     }
 
     // ─── Outils ─────────────────────────────────────────────────────────────
-
-    private inline fun <T> orNull(read: () -> T?): T? =
-        try {
-            read()
-        } catch (e: NullPointerException) {
-            null
-        }
 
     private fun displayName(user: User): String =
         if (user.isDeleted()) "Compte supprimé" else user.name_
