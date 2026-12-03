@@ -20,6 +20,13 @@ class Reaction : TModel<Reaction>() {
     @TMignore var comment_ by comment
     @TMignore var createdAt_ by createdAt
 
+    /** Vérifie qu'exactement l'un des deux liens (post ou comment) est renseigné. */
+    fun isValid(): Boolean {
+        val hasPost = post.available()
+        val hasComment = comment.available()
+        return hasPost xor hasComment
+    }
+
     companion object {
         val tms by lazy { Tms(Reaction::class) }
     }
