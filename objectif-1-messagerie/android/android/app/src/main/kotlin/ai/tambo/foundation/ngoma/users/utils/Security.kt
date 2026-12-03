@@ -3,11 +3,9 @@ package ai.tambo.foundation.ngoma.users.utils
 import ai.tambo.foundation.ngoma.users.models.Credential
 import ai.tambo.foundation.ngoma.users.models.Session
 import ai.tambo.foundation.ngoma.users.models.User
-import ai.tambo.foundation.ngoma.users.models.UserStatus
-import ai.tambo.tmodeler.field.operation.eq
-import ai.tambo.tmodeler.ms.ext.all
-import ai.tambo.tmodeler.ms.ext.filter
-import ai.tambo.tmodeler.ms.ext.lazy
+import ai.tambo.foundation.ngoma.users.models.UserStatusChange
+import ai.tambo.tmodeler.field.operation.*
+import ai.tambo.tmodeler.ms.ext.*
 import ai.tambo.tmodeler.scheduler.TmsScope
 import android.util.Base64
 import kotlinx.datetime.Clock
@@ -24,6 +22,33 @@ internal fun now() =
     Clock.System.now().toLocalDateTime(TimeZone.UTC)
 
 internal fun normalizeEmail(mail: String) = mail.trim().lowercase()
+
+// Garde les chiffres et le « + » : « +237 6 99 » et « +237699 » donnent le même numéro
+internal fun normalizePhone(phone: String) = phone.trim().filter { it.isDigit() || it == '+' }
+
+// État du compte, lu dans User.status
+val User.accountStatus: User.Status get() = User.Status.fromText(status_)
+
+fun User.isActive(): Boolean = accountStatus == User.Status.ACTIVE
+fun User.isBlocked(): Boolean = accountStatus == User.Status.BLOCKED
+fun User.isDeleted(): Boolean = accountStatus == User.Status.DELETED
+
+// Seul moyen de changer l'état : enregistre le compte et ajoute une ligne d'historique ; false si ce changement est interdit
+context(_: TmsScope)
+fun User.changeStatus(next: User.Status): Boolean {
+    if (!accountStatus.canChangeTo(next)) return false
+    val time = now()
+    status_ = next.name
+    updatedAt_ = time
+    update()
+    UserStatusChange().also {
+        it.user_      = this@changeStatus
+        it.status_    = next.name
+        it.changedAt_ = time
+        it.save()
+    }
+    return true
+}
 
 object PasswordHasher {
     fun hash(password: String): String {
@@ -45,62 +70,39 @@ object PasswordHasher {
     private fun dec(s: String) = Base64.decode(s, Base64.NO_WRAP)
 }
 
-object UserStatusHelper {
-    context(_: TmsScope)
-    fun getStatus(user: User): String {
-        val s = UserStatus.tms.lambda
-        val statusObj = UserStatus.tms.with(s).lazy().filter(s.user eq user).build().firstOrNull()
-        return statusObj?.status_ ?: UserStatus.ACTIVE
-    }
-
-    context(_: TmsScope)
-    fun setStatus(user: User, statusValue: String) {
-        val s = UserStatus.tms.lambda
-        val statusObj = UserStatus.tms.with(s).lazy().filter(s.user eq user).build().firstOrNull()
-        if (statusObj == null) {
-            UserStatus().also {
-                it.user_ = user
-                it.status_ = statusValue
-                it.createdAt_ = now()
-                it.save()
-            }
-        } else {
-            statusObj.status_ = statusValue
-            statusObj.updatedAt_ = now()
-            statusObj.update()
-        }
-    }
-
-    context(_: TmsScope)
-    fun isUserActive(user: User): Boolean {
-        return getStatus(user) == UserStatus.ACTIVE
-    }
-}
-
 object AuthSession {
+    // La session de l'appareil (une seule ligne) ; la lire ne la crée pas.
     context(_: TmsScope)
-    private fun session(): Session =
-        Session.tms.all().firstOrNull() ?: Session().also { it.save() }
+    private fun currentSession(): Session? {
+        val s = Session.tms.lambda
+        return Session.tms.with(s).lazy().order(-s._id).sub(1, 0).build().toList().firstOrNull()
+    }
 
+    // null = invité : personne n'est connecté, ou le compte n'est plus actif (sa session est alors fermée)
     context(_: TmsScope)
     fun currentUser(): User? {
-        val s = session()
-        if (!s.currentUser.available()) return null       // personne n'est connecté
-        val user = s.currentUser_ ?: return null
-        return if (UserStatusHelper.isUserActive(user)) user else null      // vérification statut
+        val session = currentSession() ?: return null
+        if (!session.currentUser.available()) return null
+        val user = session.currentUser_
+        if (user.isActive()) return user
+        signOut()
+        return null
     }
 
-
     context(_: TmsScope)
-    fun signIn(user: User) { val s = session(); s.currentUser_ = user; s.update() }
+    fun signIn(user: User) {
+        val session = currentSession() ?: Session()
+        session.currentUser_ = user
+        session.save()
+    }
 
     context(_: TmsScope)
     fun signOut() { Session.tms.all().forEach { it.delete() } }
 
-    // Les identifiants (Login) d'un utilisateur
+    // Les identifiants (email, mot de passe) d'un utilisateur
     context(_: TmsScope)
     fun loginOf(user: User): Credential? {
         val l = Credential.tms.lambda
-        return Credential.tms.with(l).lazy().filter(l.user eq user).build().firstOrNull()
+        return Credential.tms.with(l).lazy().filter(l.user eq user).sub(1, 0).build().toList().firstOrNull()
     }
 }

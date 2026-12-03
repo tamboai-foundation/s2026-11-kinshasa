@@ -7,11 +7,10 @@ import ai.tambo.foundation.ngoma.messaging.models.Participant
 import ai.tambo.foundation.ngoma.users.models.Credential
 import ai.tambo.foundation.ngoma.users.models.Session
 import ai.tambo.foundation.ngoma.users.models.User
-import ai.tambo.foundation.ngoma.users.models.UserStatus
+import ai.tambo.foundation.ngoma.users.models.UserStatusChange
 import ai.tambo.foundation.ngoma.social.models.Comment
-import ai.tambo.foundation.ngoma.social.models.CommentLike
 import ai.tambo.foundation.ngoma.social.models.Post
-import ai.tambo.foundation.ngoma.social.models.PostLike
+import ai.tambo.foundation.ngoma.social.models.Reaction
 import ai.tambo.tmodeler.db.Tcontext
 import ai.tambo.tmodeler.db.Tdb
 import ai.tambo.tmodeler.modeler.TModeler
@@ -23,7 +22,7 @@ import android.app.Application
  */
 object NGomaTm {
     /** Increment to restart every device from an empty database. */
-    const val DB_VERSION = 3
+    const val DB_VERSION = 7
 
     private var started = false
 
@@ -55,17 +54,16 @@ object NGomaTm {
         User.tms.commit()
         Credential.tms.commit()
         Session.tms.commit()
-        UserStatus.tms.commit()
+        UserStatusChange.tms.commit()
         // Socle commun · Médias
         Media.tms.commit()
-        // Module 2 · Conversations et messages
+        // Module 2 · Conversations et messages (Participant pointe vers Message : Message d'abord)
         Conversation.tms.commit()
-        Participant.tms.commit()
         Message.tms.commit()
-        // Module 3 · Publications et interactions
+        Participant.tms.commit()
+        // Module 3 · Publications et interactions (Reaction pointe vers Post et Comment : eux d'abord)
         Post.tms.commit()
-        PostLike.tms.commit()
         Comment.tms.commit()
-        CommentLike.tms.commit()
+        Reaction.tms.commit()
     }
 }

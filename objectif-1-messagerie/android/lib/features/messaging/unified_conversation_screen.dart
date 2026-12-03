@@ -650,7 +650,7 @@ class _UnifiedConversationScreenState
       _replyTo = message;
       if (_editing != null) {
         _editing = null;
-        _controller.clear();
+        _clearComposerText();
       }
     });
     _focus.requestFocus();
@@ -661,6 +661,7 @@ class _UnifiedConversationScreenState
       _editing = message;
       _replyTo = null;
       _controller.text = message.content;
+      _hadText = message.content.trim().isNotEmpty;
       _controller.selection = TextSelection.collapsed(
         offset: message.content.length,
       );
@@ -670,10 +671,15 @@ class _UnifiedConversationScreenState
 
   void _cancelContext() {
     setState(() {
-      if (_editing != null) _controller.clear();
+      if (_editing != null) _clearComposerText();
       _editing = null;
       _replyTo = null;
     });
+  }
+
+  void _clearComposerText() {
+    _controller.clear();
+    _hadText = false;
   }
 
   Future<void> _send() async {
@@ -696,7 +702,7 @@ class _UnifiedConversationScreenState
       return;
     }
     // The bubble shows at once; a failure keeps it with « Renvoyer ».
-    _controller.clear();
+    _clearComposerText();
     setState(() {
       _attachments.clear();
       _replyTo = null;
@@ -762,7 +768,7 @@ class _UnifiedConversationScreenState
     String text,
     List<MessageAttachmentDto> attachments,
   ) async {
-    _controller.clear();
+    _clearComposerText();
     setState(() {
       _attachments.clear();
       _postMode = false;
@@ -863,7 +869,7 @@ class _UnifiedConversationScreenState
             waveform: input.waveform,
           );
       if (!mounted) return;
-      _controller.clear();
+      _clearComposerText();
       setState(() {
         _attachments.clear();
         _postMode = false;
