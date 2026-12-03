@@ -27,3 +27,5 @@ Le détail et l'état de vos tâches sont sur le site Foundation, dans « Mes t�
 - Evan's Ambadiang
 - Sekou KOUROUMA
 - Mélanie BANAG YAKAM
+- Test Git : Salimata WELE
+- Test Git : Salimata WELE
