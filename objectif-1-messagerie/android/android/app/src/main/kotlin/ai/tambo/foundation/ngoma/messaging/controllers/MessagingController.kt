@@ -25,7 +25,7 @@ object MessagingController {
     const val RECIPIENTS_PAGE = 30
     const val MAX_TEXT_LENGTH = 4000
 
-    val FEATURES = listOf("newConversation", "edit", "deleteForEveryone", "copy")
+    val FEATURES = listOf("newConversation", "reply", "edit", "deleteForEveryone", "copy")
 
     /** Filtres demandés par l'écran pour la liste des conversations. */
     data class ConversationFilter(
@@ -250,8 +250,8 @@ object MessagingController {
     ): Map<String, Any?> {
         val me = me()
         val conversation = conversationOf(conversationId, me)
-        if (replyToId != null || attachmentIds.isNotEmpty()) {
-            throw MessagingException(MessagingException.FEATURE_DISABLED, "Réponses et pièces jointes : hors Module 1")
+        if (attachmentIds.isNotEmpty()) {
+            throw MessagingException(MessagingException.FEATURE_DISABLED, "Pièces jointes : hors Module 1")
         }
         if (!canSend(conversation, me)) {
             throw MessagingException(MessagingException.SEND_FORBIDDEN, "Impossible d'écrire dans cette conversation")
@@ -272,10 +272,26 @@ object MessagingController {
             if (already != null) return messageDto(already, me)
         }
 
+        val replyTo = replyToId?.let { id ->
+            val m = Message.tms.lambda
+            val quoted = Message.tms.with(m).lazy()
+                .filter((m._id eq id) and (m.conversation eq conversation))
+                .sub(1, 0)
+                .build()
+                .toList()
+                .firstOrNull()
+                ?: throw MessagingException(MessagingException.MESSAGE_NOT_FOUND, "Message cité introuvable")
+            if (quoted.deletedAt.exists()) {
+                throw MessagingException(MessagingException.ACTION_NOT_ALLOWED, "Impossible de répondre à un message supprimé")
+            }
+            quoted
+        }
+
         val now = now()
         val message = Message().apply {
             conversation_ = conversation
             sender_ = me
+            replyTo?.let { replyTo_ = it }
             content_ = content
             sentAt_ = now
             clientMessageId_ = clientMessageId ?: 0L
@@ -496,6 +512,7 @@ object MessagingController {
         val isMine = localId(sender) == localId(me)
         val isDeleted = message.deletedAt.exists()
         val clientId = message.clientMessageId_
+        val replyTo = if (message.replyTo.available()) message.replyTo_ else null
         return mapOf(
             "id" to localId(message),
             "clientMessageId" to if (clientId == 0L) null else clientId,
@@ -509,6 +526,15 @@ object MessagingController {
             "isDeleted" to isDeleted,
             "isForwarded" to false,
             "delivery" to "sent",
+            "replyToId" to replyTo?.let { localId(it) },
+            "replyTo" to replyTo?.let {
+                mapOf(
+                    "id" to localId(it),
+                    "senderLabel" to displayName(it.sender_),
+                    "preview" to if (it.deletedAt.exists()) "Message supprimé" else it.content_,
+                    "type" to "text",
+                )
+            },
             "reactions" to emptyList<Map<String, Any?>>(),
             "attachments" to emptyList<Map<String, Any?>>(),
             "canEdit" to (isMine && !isDeleted),
