@@ -32,3 +32,5 @@ Le code Kotlin du module utilisateur est regroupé dans `android/app/src/main/ko
 ## Charte
 Rouge principal `#E0262D` : `packages/ngoma_design/lib/src/foundations/ngoma_colors.dart`.
 `NgomaMvpMode` doit rester à `false`.
+
+- Test Git : Kpoviessi Chérias
