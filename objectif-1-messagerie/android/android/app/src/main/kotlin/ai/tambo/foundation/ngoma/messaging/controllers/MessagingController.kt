@@ -4,10 +4,10 @@ import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
 import ai.tambo.foundation.ngoma.messaging.models.Participant
 import ai.tambo.foundation.ngoma.users.controllers.UserController
-import ai.tambo.foundation.ngoma.users.utils.AuthSession
 import ai.tambo.foundation.ngoma.users.models.User
-import ai.tambo.foundation.ngoma.users.models.UserStatus
-import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.utils.AuthSession
+import ai.tambo.foundation.ngoma.users.utils.isActive
+import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
@@ -91,7 +91,7 @@ object MessagingController {
         // Pas d'archives ni de conversations de service (non demandé).
         if (filter.archived) return emptyList()
         if (filter.service != null && filter.service != "other") return emptyList()
-        // Le type se compare ici : TModeler 1.0.1 n'écrit pas de guillemets autour d'une énumération dans un filtre.
+        // Le type se compare ici : TModeler 1.0.1 ne met pas de guillemets à une énumération dans un filtre.
         val kind = when (filter.kind) {
             null -> null
             "direct" -> Conversation.Kind.DIRECT
@@ -155,7 +155,7 @@ object MessagingController {
     fun openDirectConversation(recipientId: Long): Map<String, Any?> {
         val me = me()
         val recipient = userById(recipientId)
-        if (recipient == null || isDeleted(recipient) || localId(recipient) == localId(me)) {
+        if (recipient == null || !recipient.isActive() || localId(recipient) == localId(me)) {
             throw MessagingException(MessagingException.RECIPIENT_NOT_FOUND, "Destinataire introuvable")
         }
         val existing = myParticipations(me)
@@ -189,14 +189,12 @@ object MessagingController {
     context(_: TmsScope)
     fun searchRecipients(query: String): Map<String, Any?> {
         val me = me()
-        val users = UserController.searchUsers(query, limit = RECIPIENTS_PAGE + 1)
-            .filter { it.userId != localId(me) }
-            .take(RECIPIENTS_PAGE)
+        val users = UserController.searchUsers(query, limit = RECIPIENTS_PAGE, excludeUserId = localId(me))
         return page(
             users.map { user ->
                 mapOf(
                     "id" to user.userId,
-                    "displayName" to user.fullName,
+                    "displayName" to user.name,
                     "subtitle" to user.bio.ifBlank { null },
                     "avatar" to null,
                 )
@@ -288,7 +286,7 @@ object MessagingController {
         conversation.update()
         // Mon propre message ne compte pas comme non lu pour moi.
         participationOf(conversation, me)?.let {
-            it.lastReadAt_ = now
+            it.lastReadMessage_ = message
             it.update()
         }
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
@@ -327,13 +325,14 @@ object MessagingController {
         MessagingSignals.emit(MessagingSignals.UNREAD)
     }
 
-    /** Ouvrir la conversation met lastReadAt à maintenant : plus de non lus. */
+    /** Ouvrir la conversation : son dernier message devient mon dernier message lu. */
     context(_: TmsScope)
     fun markConversationRead(conversationId: Long) {
         val me = me()
         val conversation = conversationOf(conversationId, me)
         val participation = participationOf(conversation, me) ?: return
-        participation.lastReadAt_ = now()
+        val last = lastMessage(conversation) ?: return
+        participation.lastReadMessage_ = last
         participation.update()
         MessagingSignals.emit(MessagingSignals.UNREAD)
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
@@ -413,15 +412,18 @@ object MessagingController {
         return message
     }
 
+    /** Non lus = messages des autres, non supprimés, arrivés après mon dernier message lu. */
     context(_: TmsScope)
     private fun unreadCount(conversation: Conversation, me: User): Long {
         val participation = participationOf(conversation, me)
-        val lastReadAt = participation?.takeIf { it.lastReadAt.exists() }?.let { it.lastReadAt_ }
+        val lastReadId = participation
+            ?.takeIf { it.lastReadMessage.available() }
+            ?.let { localId(it.lastReadMessage_) } ?: 0L
         val m = Message.tms.lambda
-        val condition = (m.conversation eq conversation) and (m.sender ne me) and (m.deletedAt eq null)
-        val messages = Message.tms.with(m).lazy().filter(condition).build().toList()
-        return if (lastReadAt == null) messages.size.toLong()
-        else messages.count { it.sentAt_ > lastReadAt }.toLong()
+        // Tout le filtre est dans la requête : _id croît avec l'ordre d'envoi.
+        val condition = (m.conversation eq conversation) and (m.sender ne me) and
+            (m.deletedAt eq null) and (m._id gt lastReadId)
+        return Message.tms.with(m).lazy().filter(condition).build().size.toLong()
     }
 
     context(_: TmsScope)
@@ -431,13 +433,13 @@ object MessagingController {
             .order(-m._id).sub(1, 0).build().toList().firstOrNull()
     }
 
-    /** En DIRECT, on ne peut plus écrire à un compte supprimé. */
+    /** En DIRECT, on ne peut plus écrire à un compte bloqué ou supprimé. */
     context(_: TmsScope)
     private fun canSend(conversation: Conversation, me: User): Boolean {
         if (participationOf(conversation, me) == null) return false
         if (conversation.kind_ != Conversation.Kind.DIRECT) return true
         val other = otherParticipants(conversation, me).firstOrNull()?.user_ ?: return false
-        return !isDeleted(other)
+        return other.isActive()
     }
 
     // ─── Données envoyées à l'écran ────────────────────────────────────────
@@ -454,7 +456,7 @@ object MessagingController {
         }
         val subtitle = when {
             isGroup -> "${others.size + 1} participants"
-            peer == null || isDeleted(peer) -> ""
+            peer == null || peer.isDeleted() -> ""
             else -> peer.bio_
         }
         val last = lastMessage(conversation)
@@ -518,14 +520,8 @@ object MessagingController {
 
     // ─── Outils ─────────────────────────────────────────────────────────────
 
-    context(_: TmsScope)
-    private fun isDeleted(user: User): Boolean = UserStatusHelper.getStatus(user) == UserStatus.DELETED
-
-    private fun fullName(user: User): String = "${user.firstName_} ${user.lastName_}".trim()
-
-    context(_: TmsScope)
     private fun displayName(user: User): String =
-        if (isDeleted(user)) "Compte supprimé" else fullName(user)
+        if (user.isDeleted()) "Compte supprimé" else user.name_
 
     private fun validText(text: String): String {
         val content = text.trim()

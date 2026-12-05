@@ -12,12 +12,12 @@ class Participant : TModel<Participant>() {
     var conversation = ModelField(Conversation::class)
     var user = ModelField(User::class)
     var joinedAt = TimeField()
-    var lastReadAt = TimeField().nullable()
+    var lastReadMessage = ModelField(Message::class).nullable()   // les messages suivants sont non lus
 
     @TMignore var conversation_ by conversation
     @TMignore var user_ by user
     @TMignore var joinedAt_ by joinedAt
-    @TMignore var lastReadAt_ by lastReadAt
+    @TMignore var lastReadMessage_ by lastReadMessage
 
     companion object {
         val tms by lazy { Tms(Participant::class) }

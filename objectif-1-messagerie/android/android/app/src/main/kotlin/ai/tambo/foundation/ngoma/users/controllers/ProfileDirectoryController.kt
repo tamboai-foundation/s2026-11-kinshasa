@@ -1,9 +1,8 @@
 package ai.tambo.foundation.ngoma.users.controllers
 
 import ai.tambo.foundation.ngoma.users.models.User
-import ai.tambo.foundation.ngoma.users.models.UserStatus
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
-import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.utils.isActive
 import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
@@ -37,7 +36,7 @@ object ProfileDirectoryController {
     context(_: TmsScope)
     fun profile(userId: Long): SocialProfile? {
         val user = userById(userId) ?: return null
-        if (!UserStatusHelper.isUserActive(user)) return null
+        if (!user.isActive()) return null
         return dto(user)
     }
 
@@ -45,28 +44,18 @@ object ProfileDirectoryController {
      * Utilisateurs actifs, triés par nom. [query] filtre sur le nom et la
      * description (recherche insensible à la casse via `like`).
      *
-     * Le filtre de statut reste dans la requête : on exclut les utilisateurs
-     * dont le statut est explicitement différent d'ACTIVE. Un utilisateur sans
-     * ligne de statut est actif (même règle que [UserStatusHelper]).
+     * Le statut est comparé dans la requête : `User.status` porte le nom de
+     * l'état (`User.Status.ACTIVE.name`).
      */
     context(_: TmsScope)
     fun list(query: String = "", limit: Int = 50): List<SocialProfile> {
         val q = query.trim()
-        val p = if (q.isEmpty()) "%" else "%$q%"
-
-        val s = UserStatus.tms.lambda
-        val inactive = UserStatus.tms.with(s).lazy()
-            .filter(s.status ne UserStatus.ACTIVE)
-            .build()
-            .mapNotNull { if (it.user.available()) localId(it.user_) else null }
-
+        val p = "%$q%"
         val u = User.tms.lambda
-        var condition = (u.lastName like p) or (u.firstName like p) or (u.bio like p)
-        if (inactive.isNotEmpty()) condition = condition and (u._id outOf inactive)
-
+        val condition = ((u.name like p) or (u.bio like p)) and (u.status eq User.Status.ACTIVE.name)
         return User.tms.with(u).lazy()
             .filter(condition)
-            .order(+u.firstName)
+            .order(+u.name)
             .sub(limit.coerceIn(1, MAX_LIMIT), 0)
             .build()
             .map { dto(it) }
@@ -74,19 +63,14 @@ object ProfileDirectoryController {
 
     /**
      * Met à jour le nom affiché et la description du compte connecté.
-     * [name] est un nom complet : le premier mot devient le prénom, le reste
-     * le nom de famille (un nom d'un seul mot est accepté).
+     * Le nom complet est écrit tel quel dans `User.name`.
      */
     context(_: TmsScope)
     fun updateMyProfile(name: String, bio: String?): SocialProfile? {
         val user = AuthSession.currentUser() ?: return null
-        val parts = name.trim().split(WHITESPACE, limit = 2)
-        val first = parts.firstOrNull().orEmpty().trim()
-        if (first.isEmpty()) return null
-        val last = parts.getOrNull(1).orEmpty().trim()
+        if (name.isBlank()) return null
 
-        user.firstName_ = first
-        user.lastName_ = last
+        user.name_ = name.trim()
         if (bio != null) user.bio_ = bio.trim()
         user.updatedAt_ = now()
         user.update()
@@ -110,20 +94,10 @@ object ProfileDirectoryController {
 
     private fun dto(user: User): SocialProfile = SocialProfile(
         userId = localId(user),
-        name = "${user.firstName_} ${user.lastName_}".trim(),
+        name = user.name_,
         bio = user.bio_,
-        joinedAt = orNull { user.createdAt_ },
+        joinedAt = user.joinedAt_,
     )
 
     private fun localId(user: User): Long = (user._id_ as Number?)?.toLong() ?: 0L
-
-    /** Lecture d'un champ nullable TModeler : une valeur absente lève une NPE. */
-    private inline fun <T> orNull(read: () -> T?): T? =
-        try {
-            read()
-        } catch (e: NullPointerException) {
-            null
-        }
-
-    private val WHITESPACE = Regex("\\s+")
 }

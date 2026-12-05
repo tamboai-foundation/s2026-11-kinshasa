@@ -18,149 +18,95 @@ object UserMethodChannel {
     private const val CHANNEL = "com.ngoma/account"
     private const val TAG = "NGomaAccount"
 
-    // Codes partagés avec les autres modules (NgomaErrorCode côté Dart).
+    // Codes communs à tous les modules (NgomaErrorCode côté Dart)
     private const val AUTH_REQUIRED = "AUTH_REQUIRED"
     private const val VALIDATION_FAILED = "VALIDATION_FAILED"
 
-    private val METHODS = setOf(
-        "restoreSession", "getSessionSnapshot", "requestOtp",
-        "login", "register", "logout", "updateProfile", "deleteAccount",
-    )
-
-    /** Règle d'écran non respectée : message lisible, contrairement à une panne inattendue. */
-    private class AccountException(val code: String, message: String) : Exception(message)
+    // La réponse préparée sur le fil des données, envoyée une seule fois sur le fil principal
+    private sealed class Reply {
+        class Success(val value: Any?) : Reply()
+        class Error(val code: String, val message: String) : Reply()
+        object NotImplemented : Reply()
+    }
 
     fun register(engine: FlutterEngine) {
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-            if (call.method !in METHODS) {
-                result.notImplemented()
-                return@setMethodCallHandler
-            }
-            data(call, result) { handle(call) }
-        }
-    }
-
-    /** Lit sur le fil des données, répond une seule fois sur le fil principal (Flutter l'exige). */
-    private fun data(call: MethodCall, result: MethodChannel.Result, block: context(TmsScope) () -> Any?) {
-        TGate.data {
-            val outcome = runCatching { block() }
-            TGate.main {
-                outcome.fold(
-                    onSuccess = { value -> result.success(value) },
-                    onFailure = { e ->
-                        if (e is AccountException) {
-                            Log.w(TAG, "${call.method} -> ${e.code} : ${e.message}")
-                            result.error(e.code, e.message, null)
-                        } else {
-                            Log.e(TAG, "${call.method} -> ACCOUNT_ERROR", e)
-                            result.error("ACCOUNT_ERROR", e.message ?: e.javaClass.simpleName, null)
-                        }
-                    },
-                )
+            TGate.data {
+                val reply = try {
+                    handle(call)
+                } catch (e: Exception) {
+                    Log.e(TAG, "${call.method} -> ACCOUNT_ERROR", e)
+                    Reply.Error("ACCOUNT_ERROR", e.message ?: e.javaClass.simpleName)
+                }
+                // Réponse sur le fil principal, une seule fois par appel
+                TGate.main {
+                    when (reply) {
+                        is Reply.Success -> result.success(reply.value)
+                        is Reply.Error -> result.error(reply.code, reply.message, null)
+                        Reply.NotImplemented -> result.notImplemented()
+                    }
+                }
             }
         }
     }
 
     context(_: TmsScope)
-    private fun handle(call: MethodCall): Any? = when (call.method) {
+    private fun handle(call: MethodCall): Reply = when (call.method) {
         "restoreSession", "getSessionSnapshot" -> session()
-
-        // Étape 1 de l'inscription : l'appli n'envoie pas d'email (comme le mock de
-        // Foundation), elle vérifie seulement que l'adresse est valide et libre.
-        "requestOtp" -> {
-            checkNewEmail(call.argument<String>("email").orEmpty())
-            null
-        }
-
         "login" -> {
-            val identifier = call.argument<String>("identifier").orEmpty()
-            val password = call.argument<String>("password").orEmpty()
+            val identifier = call.argument<String>("identifier") ?: ""   // email ou téléphone
+            val password = call.argument<String>("password") ?: ""
             when (AuthController.signIn(identifier, password)) {
                 is SignInResult.Success -> session()
-                SignInResult.InvalidCredentials ->
-                    throw AccountException("INVALID_CREDENTIALS", "Email ou mot de passe incorrect.")
-                SignInResult.AccountBlocked ->
-                    throw AccountException("ACCOUNT_BLOCKED", "Votre compte a été bloqué.")
-                SignInResult.AccountSuspended ->
-                    throw AccountException("ACCOUNT_SUSPENDED", "Votre compte est temporairement suspendu.")
-                SignInResult.AccountDeleted ->
-                    throw AccountException("ACCOUNT_DELETED", "Ce compte a été supprimé.")
-                SignInResult.AccountDisabled ->
-                    throw AccountException("ACCOUNT_DISABLED", "Ce compte est désactivé.")
+                SignInResult.InvalidCredentials -> Reply.Error("INVALID_CREDENTIALS", "Identifiant ou mot de passe incorrect.")
+                SignInResult.AccountBlocked -> Reply.Error("ACCOUNT_BLOCKED", "Votre compte a été bloqué.")
+                SignInResult.AccountDeleted -> Reply.Error("ACCOUNT_DELETED", "Ce compte a été supprimé.")
             }
         }
-
+        // Étape 1 de l'inscription : pas d'envoi d'email (appli locale), comme le mock de Foundation
+        "requestOtp" -> signUpError(AuthController.checkNewEmail(call.argument<String>("email") ?: ""))
+            ?: Reply.Success(null)
         "register" -> {
-            val fullName = call.argument<String>("fullName").orEmpty()
-            val email = call.argument<String>("email").orEmpty()
-            val phone = call.argument<String>("phone").orEmpty()
-            val password = call.argument<String>("password").orEmpty()
-            val parts = fullName.split(" ", limit = 2)
-            val last = parts.getOrNull(1).orEmpty()
-            val first = parts.firstOrNull().orEmpty()
-
-            when (val res = AuthController.signUp(last, first, email, phone, password)) {
-                is SignUpResult.Success -> session()
-                is SignUpResult.EmailAlreadyUsed ->
-                    throw AccountException("EMAIL_ALREADY_USED", "Cet email est déjà utilisé par un autre compte.")
-                is SignUpResult.InvalidInput -> throw AccountException(VALIDATION_FAILED, res.reason)
-            }
+            val fullName = call.argument<String>("fullName") ?: ""
+            val email = call.argument<String>("email") ?: ""
+            val phone = call.argument<String>("phone") ?: ""
+            val password = call.argument<String>("password") ?: ""
+            val res = AuthController.signUp(fullName, email, phone, password)
+            signUpError(res) ?: session()
         }
-
         "logout" -> {
             AuthController.signOut()
             session()
         }
-
-        // Contrat du compte : prénom et nom séparés ; un champ absent reste inchangé.
         "updateProfile" -> {
-            val fields = call.argument<Map<String, Any?>>("fields").orEmpty()
-            val result = UserController.updateProfile(
-                last = fields["lastName"] as? String,
-                first = fields["firstName"] as? String,
-                phone = fields["phone"] as? String,
-                bio = fields["bio"] as? String,
-            )
-            when (result) {
+            // Contrat du compte : prénom et nom séparés, rassemblés dans User.name
+            val fields = call.argument<Map<String, Any?>>("fields") ?: emptyMap()
+            val hasName = fields.containsKey("firstName") || fields.containsKey("lastName")
+            val name = if (hasName) "${fields["firstName"] as? String ?: ""} ${fields["lastName"] as? String ?: ""}".trim() else null
+            when (UserController.updateProfile(name = name, phone = fields["phone"] as? String)) {
                 ActionResult.Success -> session()
-                ActionResult.NotSignedIn ->
-                    throw AccountException(AUTH_REQUIRED, "Connectez-vous pour modifier votre profil.")
-                ActionResult.WrongPassword ->
-                    throw AccountException(AUTH_REQUIRED, "Mot de passe incorrect.")
-                ActionResult.EmailAlreadyUsed ->
-                    throw AccountException("EMAIL_ALREADY_USED", "Cet email est déjà utilisé par un autre compte.")
-                ActionResult.InvalidInput -> throw AccountException(VALIDATION_FAILED, "Entrez votre nom.")
+                ActionResult.NotSignedIn -> Reply.Error(AUTH_REQUIRED, "Connectez-vous pour modifier votre profil.")
+                else -> Reply.Error(VALIDATION_FAILED, "Entrez votre nom.")
             }
         }
-
         "deleteAccount" -> when (AccountController.deleteAccount()) {
             ActionResult.Success -> session()
-            ActionResult.NotSignedIn ->
-                throw AccountException(AUTH_REQUIRED, "Connectez-vous pour supprimer votre compte.")
-            ActionResult.WrongPassword ->
-                throw AccountException(AUTH_REQUIRED, "Mot de passe incorrect.")
-            ActionResult.EmailAlreadyUsed ->
-                throw AccountException("EMAIL_ALREADY_USED", "Cet email est déjà utilisé par un autre compte.")
-            ActionResult.InvalidInput -> throw AccountException(VALIDATION_FAILED, "Suppression impossible.")
+            else -> Reply.Error(AUTH_REQUIRED, "Connectez-vous pour supprimer votre compte.")
         }
-
-        else -> null
+        else -> Reply.NotImplemented
     }
 
     context(_: TmsScope)
-    private fun checkNewEmail(mail: String) {
-        when (val res = AuthController.checkNewEmail(mail)) {
-            null -> Unit
-            is SignUpResult.EmailAlreadyUsed ->
-                throw AccountException("EMAIL_ALREADY_USED", "Cet email est déjà utilisé par un autre compte.")
-            is SignUpResult.InvalidInput -> throw AccountException(VALIDATION_FAILED, res.reason)
-            is SignUpResult.Success -> Unit
-        }
+    private fun session(): Reply = Reply.Success(buildSessionResponse(UserController.getProfile()))
+
+    private fun signUpError(res: SignUpResult?): Reply? = when (res) {
+        null, is SignUpResult.Success -> null
+        is SignUpResult.EmailAlreadyUsed -> Reply.Error("EMAIL_ALREADY_USED", "Cet email est déjà utilisé par un autre compte.")
+        SignUpResult.PhoneAlreadyUsed -> Reply.Error("PHONE_ALREADY_USED", "Ce numéro est déjà utilisé par un autre compte.")
+        is SignUpResult.InvalidInput -> Reply.Error(VALIDATION_FAILED, res.reason)
     }
 
-    context(_: TmsScope)
-    private fun session(): Map<String, Any?> = buildSessionResponse(UserController.getProfile())
-
+    // Mêmes clés que le mock de Foundation : le nom complet est coupé au premier espace en prénom / nom
     private fun buildSessionResponse(profile: Profile?): Map<String, Any?> {
         val isAuthenticated = profile != null
         val actions = listOf("explore", "message", "save", "pay", "manageAccount", "manageService")
@@ -176,12 +122,12 @@ object UserMethodChannel {
         }
 
         val userMap = if (profile != null) {
+            val parts = profile.name.trim().split(Regex("\\s+"), limit = 2)
             mapOf(
-                "id" to profile.userId.toInt(),
-                "firstName" to profile.firstName,
-                "lastName" to profile.lastName,
+                "id" to profile.userId,
+                "firstName" to parts.first(),
+                "lastName" to parts.getOrElse(1) { "" },
                 "email" to profile.email,
-                "bio" to profile.bio,
                 "phone" to profile.phone,
                 "kycStatus" to "verified",
                 "preferredLanguage" to "fr",

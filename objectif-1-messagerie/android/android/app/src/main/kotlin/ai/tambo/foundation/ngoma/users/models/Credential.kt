@@ -10,7 +10,7 @@ class Credential : TModel<Credential>() {
 
     var email        = TextField().default("").unique().notNull()
     var passwordHash = TextField().default("").notNull()
-    var user         = ModelField(User::class)
+    var user         = ModelField(User::class).unique()   // un seul identifiant par utilisateur
 
     @TMignore
     var email_        by email

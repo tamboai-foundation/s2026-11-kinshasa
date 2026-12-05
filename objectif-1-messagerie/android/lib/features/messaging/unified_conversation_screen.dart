@@ -677,8 +677,6 @@ class _UnifiedConversationScreenState
     });
   }
 
-  /// Vidage par le code (envoi, annulation) : le bouton d'envoi doit
-  /// réapparaître dès la première lettre tapée ensuite.
   void _clearComposerText() {
     _controller.clear();
     _hadText = false;

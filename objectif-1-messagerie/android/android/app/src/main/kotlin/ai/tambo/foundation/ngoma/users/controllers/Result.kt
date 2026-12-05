@@ -3,8 +3,7 @@ package ai.tambo.foundation.ngoma.users.controllers
 sealed class SignUpResult {
     data class Success(val userId: Long, val email: String) : SignUpResult()
     data class EmailAlreadyUsed(val email: String) : SignUpResult()
-
-    /** Règle d'écran non respectée (nom vide, email invalide, mot de passe trop court). */
+    object PhoneAlreadyUsed : SignUpResult()
     data class InvalidInput(val reason: String) : SignUpResult()
 }
 
@@ -12,9 +11,7 @@ sealed class SignInResult {
     data class Success(val userId: Long) : SignInResult()
     object InvalidCredentials : SignInResult()
     object AccountBlocked : SignInResult()
-    object AccountSuspended : SignInResult()
     object AccountDeleted : SignInResult()
-    object AccountDisabled : SignInResult()
 }
 
 sealed class ActionResult {
@@ -27,12 +24,12 @@ sealed class ActionResult {
 
 data class Profile(
     val userId: Long,
-    val lastName: String,
-    val firstName: String,
+    val name: String,
     val email: String,
     val phone: String,
     val bio: String,
-    val createdAt: String
+    val joinedAt: String
 )
 
-data class UserSummary(val userId: Long, val fullName: String, val bio: String)
+// Ce qu'il faut pour un SocialUser côté Flutter (id, name, bio)
+data class UserSummary(val userId: Long, val name: String, val bio: String)

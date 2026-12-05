@@ -1,10 +1,11 @@
 package ai.tambo.foundation.ngoma.users.controllers
 
 import ai.tambo.foundation.ngoma.users.models.Credential
-import ai.tambo.foundation.ngoma.users.models.UserStatus
+import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
 import ai.tambo.foundation.ngoma.users.utils.PasswordHasher
-import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
+import ai.tambo.foundation.ngoma.users.utils.changeStatus
+import ai.tambo.foundation.ngoma.users.utils.normalizeEmail
 import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.eq
 import ai.tambo.tmodeler.ms.ext.filter
@@ -18,7 +19,7 @@ object AccountController {
         val user  = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
         val login = AuthSession.loginOf(user) ?: return ActionResult.NotSignedIn
         if (!PasswordHasher.verify(oldPassword, login.passwordHash_)) return ActionResult.WrongPassword
-        if (newPassword.length < 8) return ActionResult.InvalidInput
+        if (newPassword.length < AuthController.MIN_PASSWORD_LENGTH) return ActionResult.InvalidInput
         login.passwordHash_ = PasswordHasher.hash(newPassword)
         login.update()
         user.updatedAt_ = now(); user.update()
@@ -31,7 +32,7 @@ object AccountController {
         val login = AuthSession.loginOf(user) ?: return ActionResult.NotSignedIn
         if (!PasswordHasher.verify(password, login.passwordHash_)) return ActionResult.WrongPassword
 
-        val mail = newEmail.trim().lowercase()
+        val mail = normalizeEmail(newEmail)
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(mail).matches()) return ActionResult.InvalidInput
         if (mail == login.email_) return ActionResult.Success
 
@@ -45,27 +46,14 @@ object AccountController {
         return ActionResult.Success
     }
 
-    // compte désactivé / suspendu
-    context(_: TmsScope)
-    fun deactivate(password: String): ActionResult {
-        val user  = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
-        val login = AuthSession.loginOf(user) ?: return ActionResult.NotSignedIn
-        if (!PasswordHasher.verify(password, login.passwordHash_)) return ActionResult.WrongPassword
-        UserStatusHelper.setStatus(user, UserStatus.SUSPENDED)
-        user.update()
-        AuthSession.signOut()
-        return ActionResult.Success
-    }
-
+    // Supprimer le compte : la ligne User reste (ses messages gardent leur auteur), l'email et le téléphone sont libérés
     context(_: TmsScope)
     fun deleteAccount(): ActionResult {
         val user = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
-        // La ligne User reste : ses messages gardent leur auteur.
-        UserStatusHelper.setStatus(user, UserStatus.DELETED)
-        // Le téléphone et l'email se libèrent pour une nouvelle inscription.
-        user.phone_ = ""
+        if (!user.changeStatus(User.Status.DELETED)) return ActionResult.InvalidInput
+        user.phone_ = ""   // le numéro peut resservir pour une nouvelle inscription
         user.update()
-        AuthSession.loginOf(user)?.delete()
+        AuthSession.loginOf(user)?.delete()   // l'email se libère et le mot de passe est effacé
         AuthSession.signOut()
         return ActionResult.Success
     }
