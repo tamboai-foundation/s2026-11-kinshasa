@@ -103,20 +103,29 @@ class PluginMessagingInputService implements MessagingInputService {
 
   @override
   Future<List<MessagingLocalInput>> pickDocuments() async {
-    final result = await FilePicker.pickFiles(allowMultiple: true);
-    if (result == null) return const [];
-    return result.files
-        .where((file) => file.path != null)
-        .map(
-          (file) => MessagingLocalInput(
-            sourceUri: file.path!,
-            type: 'document',
-            label: file.name,
-            mimeType: _mimeTypeFor(file.name),
-            sizeBytes: file.size,
-          ),
-        )
-        .toList();
+    // file_picker 13.x : pickFiles() renvoie directement une List<PlatformFile>
+    // (liste vide si l'utilisateur annule). allowMultiple n'existe plus.
+    final files = await FilePicker.pickFiles();
+    if (files.isEmpty) return const [];
+
+    final inputs = <MessagingLocalInput>[];
+    for (final file in files) {
+      final path = file.path;
+      if (path == null) continue;
+      // PlatformFile.size n'existe plus : on utilise la taille fournie par le
+      // sélecteur natif, sinon on la lit sur le fichier.
+      final size = file.lengthSync() ?? await File(path).length();
+      inputs.add(
+        MessagingLocalInput(
+          sourceUri: path,
+          type: 'document',
+          label: file.name,
+          mimeType: _mimeTypeFor(file.name),
+          sizeBytes: size,
+        ),
+      );
+    }
+    return inputs;
   }
 
   @override

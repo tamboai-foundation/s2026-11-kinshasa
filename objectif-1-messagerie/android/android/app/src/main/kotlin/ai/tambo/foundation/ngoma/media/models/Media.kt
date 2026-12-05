@@ -1,5 +1,6 @@
 package ai.tambo.foundation.ngoma.media.models
 
+import ai.tambo.foundation.ngoma.media.MediaStorage
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.tmodeler.field.advanced.EnumField
 import ai.tambo.tmodeler.field.advanced.ModelField
@@ -15,7 +16,7 @@ class Media : TModel<Media>() {
 
     enum class Type { IMAGE, VIDEO }
 
-    var file = FileField()
+    var file = FileField().localDir(MediaStorage.directory)
     var type = EnumField(Type.values()).default(Type.IMAGE)
     var mimeType = TextField().default("")
     var sizeBytes = IntField().default(0)

@@ -8,6 +8,7 @@ import ai.tambo.tmodeler.field.operation.eq
 import ai.tambo.tmodeler.ms.ext.all
 import ai.tambo.tmodeler.ms.ext.filter
 import ai.tambo.tmodeler.ms.ext.lazy
+import ai.tambo.tmodeler.ms.ext.sub
 import ai.tambo.tmodeler.scheduler.TmsScope
 import android.util.Base64
 import kotlinx.datetime.Clock
@@ -49,14 +50,14 @@ object UserStatusHelper {
     context(_: TmsScope)
     fun getStatus(user: User): String {
         val s = UserStatus.tms.lambda
-        val statusObj = UserStatus.tms.with(s).lazy().filter(s.user eq user).build().firstOrNull()
+        val statusObj = UserStatus.tms.with(s).lazy().filter(s.user eq user).sub(1, 0).build().firstOrNull()
         return statusObj?.status_ ?: UserStatus.ACTIVE
     }
 
     context(_: TmsScope)
     fun setStatus(user: User, statusValue: String) {
         val s = UserStatus.tms.lambda
-        val statusObj = UserStatus.tms.with(s).lazy().filter(s.user eq user).build().firstOrNull()
+        val statusObj = UserStatus.tms.with(s).lazy().filter(s.user eq user).sub(1, 0).build().firstOrNull()
         if (statusObj == null) {
             UserStatus().also {
                 it.user_ = user
@@ -86,7 +87,7 @@ object AuthSession {
     fun currentUser(): User? {
         val s = session()
         if (!s.currentUser.available()) return null       // personne n'est connecté
-        val user = s.currentUser_ ?: return null
+        val user = s.currentUser_
         return if (UserStatusHelper.isUserActive(user)) user else null      // vérification statut
     }
 
@@ -101,6 +102,6 @@ object AuthSession {
     context(_: TmsScope)
     fun loginOf(user: User): Credential? {
         val l = Credential.tms.lambda
-        return Credential.tms.with(l).lazy().filter(l.user eq user).build().firstOrNull()
+        return Credential.tms.with(l).lazy().filter(l.user eq user).sub(1, 0).build().firstOrNull()
     }
 }

@@ -1,5 +1,6 @@
 package ai.tambo.foundation.ngoma
 
+import ai.tambo.foundation.ngoma.media.MediaStorage
 import ai.tambo.foundation.ngoma.media.models.Media
 import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
@@ -32,6 +33,9 @@ object NGomaTm {
         if (started) return
         started = true
 
+        // Doit précéder toute création de modèle : Media.file y fait référence.
+        MediaStorage.directory = java.io.File(app.filesDir, "media").absolutePath
+
         TModeler
             .start()
             .connect(
@@ -40,6 +44,7 @@ object NGomaTm {
                     .context(Tcontext(app))
                     .dbDir("db/")
                     .dbName("ngoma-$DB_VERSION")
+                    .mediaDir("media/")
                     // Module 1 · Gestion des utilisateurs
                     .accept(User().clazz().getPackage())
                     // Socle commun · Médias

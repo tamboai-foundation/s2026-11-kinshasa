@@ -3,6 +3,9 @@ package ai.tambo.foundation.ngoma.users.controllers
 sealed class SignUpResult {
     data class Success(val userId: Long, val email: String) : SignUpResult()
     data class EmailAlreadyUsed(val email: String) : SignUpResult()
+
+    /** Règle d'écran non respectée (nom vide, email invalide, mot de passe trop court). */
+    data class InvalidInput(val reason: String) : SignUpResult()
 }
 
 sealed class SignInResult {

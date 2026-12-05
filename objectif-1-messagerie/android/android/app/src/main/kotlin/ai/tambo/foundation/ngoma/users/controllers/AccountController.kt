@@ -60,7 +60,12 @@ object AccountController {
     context(_: TmsScope)
     fun deleteAccount(): ActionResult {
         val user = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
+        // La ligne User reste : ses messages gardent leur auteur.
         UserStatusHelper.setStatus(user, UserStatus.DELETED)
+        // Le téléphone et l'email se libèrent pour une nouvelle inscription.
+        user.phone_ = ""
+        user.update()
+        AuthSession.loginOf(user)?.delete()
         AuthSession.signOut()
         return ActionResult.Success
     }

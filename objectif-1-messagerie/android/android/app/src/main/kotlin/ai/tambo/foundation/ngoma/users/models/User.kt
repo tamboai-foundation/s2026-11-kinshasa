@@ -9,8 +9,8 @@ import ai.tambo.tmodeler.ms.Tms
 
 class User : TModel<User>() {
 
-    var lastName     = TextField()
-    var firstName    = TextField()
+    var lastName     = TextField().default("")
+    var firstName    = TextField().default("")
     var phone        = TextField().default("")
     var bio          = TextField().default("")
     var createdAt    = TimeField()

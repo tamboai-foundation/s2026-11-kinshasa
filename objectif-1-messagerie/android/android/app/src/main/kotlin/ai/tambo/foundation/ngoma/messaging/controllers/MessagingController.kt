@@ -4,7 +4,7 @@ import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
 import ai.tambo.foundation.ngoma.messaging.models.Participant
 import ai.tambo.foundation.ngoma.users.controllers.UserController
-import ai.tambo.foundation.ngoma.users.models.Session
+import ai.tambo.foundation.ngoma.users.utils.AuthSession
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.models.UserStatus
 import ai.tambo.foundation.ngoma.users.utils.UserStatusHelper
@@ -73,18 +73,11 @@ object MessagingController {
     context(_: TmsScope)
     private fun conversationsPage(cursor: ConversationCursor): Map<String, Any?> {
         val me = meOrNull() ?: return page(emptyList(), false) // invité : boîte vide
-        val kind = when (cursor.filter.kind) {
-            null -> null
-            "direct" -> Conversation.Kind.DIRECT
-            "group" -> Conversation.Kind.GROUP
-            else -> return page(emptyList(), false) // pas de canaux
-        }
         val ids = myConversationIds(me, cursor.filter)
         if (ids.isEmpty()) return page(emptyList(), false)
         val c = Conversation.tms.lambda
-        val condition = if (kind == null) (c._id into ids) else (c._id into ids) and (c.kind eq kind)
         val items = Conversation.tms.with(c).lazy()
-            .filter(condition)
+            .filter(c._id into ids)
             .order(-c.lastMessageAt)
             .sub(CONVERSATIONS_PAGE, cursor.offset)
             .build()
@@ -98,7 +91,15 @@ object MessagingController {
         // Pas d'archives ni de conversations de service (non demandé).
         if (filter.archived) return emptyList()
         if (filter.service != null && filter.service != "other") return emptyList()
+        // Le type se compare ici : TModeler 1.0.1 n'écrit pas de guillemets autour d'une énumération dans un filtre.
+        val kind = when (filter.kind) {
+            null -> null
+            "direct" -> Conversation.Kind.DIRECT
+            "group" -> Conversation.Kind.GROUP
+            else -> return emptyList() // pas de canaux
+        }
         var conversations = myParticipations(me).map { it.conversation_ }
+        if (kind != null) conversations = conversations.filter { it.kind_ == kind }
         val search = filter.search?.trim().orEmpty()
         if (search.isNotEmpty()) {
             val matching = UserController.searchUsers(search, limit = RECIPIENTS_PAGE)
@@ -347,12 +348,7 @@ object MessagingController {
 
     /** null = invité (personne de connecté, ou compte non actif). */
     context(_: TmsScope)
-    private fun meOrNull(): User? {
-        val s = Session.tms.lambda
-        val session = Session.tms.with(s).lazy().order(-s._id).sub(1, 0).build().toList().firstOrNull()
-        val user: User? = if (session != null && session.currentUser.available()) orNull { session.currentUser_ } else null
-        return if (user != null && UserStatusHelper.isUserActive(user)) user else null
-    }
+    private fun meOrNull(): User? = AuthSession.currentUser()
 
     context(_: TmsScope)
     private fun userById(id: Long): User? {
@@ -411,7 +407,7 @@ object MessagingController {
             .toList()
             .firstOrNull()
             ?: throw MessagingException(MessagingException.MESSAGE_NOT_FOUND, "Message introuvable")
-        if (localId(message.sender_) != localId(me) || orNull { message.deletedAt_ } != null) {
+        if (localId(message.sender_) != localId(me) || message.deletedAt.exists()) {
             throw MessagingException(MessagingException.ACTION_NOT_ALLOWED, "Seul l'auteur modifie ou supprime son message")
         }
         return message
@@ -419,7 +415,8 @@ object MessagingController {
 
     context(_: TmsScope)
     private fun unreadCount(conversation: Conversation, me: User): Long {
-        val lastReadAt = participationOf(conversation, me)?.let { orNull { it.lastReadAt_ } }
+        val participation = participationOf(conversation, me)
+        val lastReadAt = participation?.takeIf { it.lastReadAt.exists() }?.let { it.lastReadAt_ }
         val m = Message.tms.lambda
         val condition = (m.conversation eq conversation) and (m.sender ne me) and (m.deletedAt eq null)
         val messages = Message.tms.with(m).lazy().filter(condition).build().toList()
@@ -470,7 +467,7 @@ object MessagingController {
             "title" to title,
             "subtitle" to subtitle,
             "avatar" to null,
-            "lastMessage" to last?.let { if (orNull { it.deletedAt_ } != null) "Message supprimé" else it.content_ },
+            "lastMessage" to last?.let { if (it.deletedAt.exists()) "Message supprimé" else it.content_ },
             "lastMessageAt" to last?.let { iso(it.sentAt_) },
             "lastMessageIsMine" to lastIsMine,
             "lastMessageDelivery" to if (lastIsMine) "sent" else null,
@@ -495,7 +492,7 @@ object MessagingController {
     private fun messageDto(message: Message, me: User): Map<String, Any?> {
         val sender = message.sender_
         val isMine = localId(sender) == localId(me)
-        val isDeleted = orNull { message.deletedAt_ } != null
+        val isDeleted = message.deletedAt.exists()
         val clientId = message.clientMessageId_
         return mapOf(
             "id" to localId(message),
@@ -506,7 +503,7 @@ object MessagingController {
             "senderLabel" to displayName(sender),
             "isMine" to isMine,
             "createdAt" to iso(message.sentAt_),
-            "editedAt" to orNull { message.editedAt_ }?.let { iso(it) },
+            "editedAt" to if (message.editedAt.exists()) iso(message.editedAt_) else null,
             "isDeleted" to isDeleted,
             "isForwarded" to false,
             "delivery" to "sent",
@@ -520,13 +517,6 @@ object MessagingController {
     }
 
     // ─── Outils ─────────────────────────────────────────────────────────────
-
-    private inline fun <T> orNull(read: () -> T?): T? =
-        try {
-            read()
-        } catch (e: NullPointerException) {
-            null
-        }
 
     context(_: TmsScope)
     private fun isDeleted(user: User): Boolean = UserStatusHelper.getStatus(user) == UserStatus.DELETED
