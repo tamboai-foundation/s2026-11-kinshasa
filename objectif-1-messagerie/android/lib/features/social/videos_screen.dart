@@ -11,6 +11,8 @@ import 'social_widgets.dart';
 
 /// Fil de vidéos façon TikTok (M1 SI, module 3) : défilement vertical page par page, publier, aimer, commenter,
 /// modifier et supprimer ses vidéos. Une vidéo publiée depuis la galerie est lue ; sans fichier, carte colorée.
+/// Règle de vue : « Pour vous » ne montre que les publications des autres ; les publications de l'utilisateur
+/// concerné figurent uniquement dans « Mes vidéos ».
 class VideosScreen extends ConsumerStatefulWidget {
   const VideosScreen({super.key});
 
@@ -29,12 +31,29 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
     super.dispose();
   }
 
+  /// Changement d'onglet : la liste change de nature (les autres / les miennes).
+  /// On revient sur la première page, sinon le `PageView` garde l'index de
+  /// l'ancienne liste et continue d'afficher une publication qui n'appartient
+  /// pas à l'onglet choisi.
+  void _selectTab(bool mine) {
+    if (_mineOnly == mine) return;
+    setState(() {
+      _mineOnly = mine;
+      _page = 0;
+    });
+    if (_controller.hasClients) _controller.jumpToPage(0);
+  }
+
   Future<void> _publish() async {
     final published = await Navigator.of(context).push<bool>(
       MaterialPageRoute(fullscreenDialog: true, builder: (_) => const PublishScreen()),
     );
     if (published == true && mounted) {
-      setState(() => _mineOnly = false);
+      // La publication est la sienne : elle n'apparaît que dans « Mes vidéos ».
+      setState(() {
+        _mineOnly = true;
+        _page = 0;
+      });
       if (_controller.hasClients) _controller.jumpToPage(0);
     }
   }
@@ -71,7 +90,10 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
                   scrollDirection: Axis.vertical,
                   itemCount: posts.length,
                   onPageChanged: (i) => setState(() => _page = i),
+                  // Clé explicite : une publication d'un onglet ne réutilise
+                  // jamais l'élément (et l'état de lecture) de l'autre onglet.
                   itemBuilder: (context, i) => _VideoPage(
+                    key: ValueKey('${_mineOnly ? 'mine' : 'feed'}-${posts[i].id}'),
                     post: posts[i],
                     active: i == _page,
                     bridge: bridge,
@@ -88,9 +110,9 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            _TopTab(label: 'Pour vous', on: !_mineOnly, onTap: () => setState(() => _mineOnly = false)),
+                            _TopTab(label: 'Pour vous', on: !_mineOnly, onTap: () => _selectTab(false)),
                             const SizedBox(width: 18),
-                            _TopTab(label: 'Mes vidéos', on: _mineOnly, onTap: () => setState(() => _mineOnly = true)),
+                            _TopTab(label: 'Mes vidéos', on: _mineOnly, onTap: () => _selectTab(true)),
                           ],
                         ),
                       ),
@@ -138,6 +160,47 @@ class _TopTab extends StatelessWidget {
   );
 }
 
+/// Dialogue de modification de la légende.
+/// Le contrôleur appartient au dialogue : il est libéré quand le champ est
+/// réellement démonté, pas quand le `showDialog` rend la main (le champ reste
+/// monté pendant l'animation de fermeture, le libérer avant le fait planter).
+class _CaptionDialog extends StatefulWidget {
+  final String initial;
+
+  const _CaptionDialog({required this.initial});
+
+  @override
+  State<_CaptionDialog> createState() => _CaptionDialogState();
+}
+
+class _CaptionDialogState extends State<_CaptionDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Modifier la légende'),
+    content: TextField(controller: _controller, autofocus: true),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, _controller.text),
+        child: const Text('Enregistrer'),
+      ),
+    ],
+  );
+}
+
 class _VideoPage extends StatelessWidget {
   final VideoPost post;
   final bool active;
@@ -145,6 +208,7 @@ class _VideoPage extends StatelessWidget {
   final UsersBridge users;
 
   const _VideoPage({
+    super.key,
     required this.post,
     required this.active,
     required this.bridge,
@@ -152,19 +216,10 @@ class _VideoPage extends StatelessWidget {
   });
 
   Future<void> _edit(BuildContext context) async {
-    final controller = TextEditingController(text: post.caption);
     final caption = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Modifier la légende'),
-        content: TextField(controller: controller, autofocus: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-          TextButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Enregistrer')),
-        ],
-      ),
+      builder: (context) => _CaptionDialog(initial: post.caption),
     );
-    controller.dispose();
     if (caption != null) bridge.editPost(post.id, caption);
   }
 

@@ -120,13 +120,17 @@ class VideoBridgeMock extends ChangeNotifier implements VideoBridge {
   final List<VideoPost> _posts = [];
   final List<PostComment> _notes = [];
 
+  List<VideoPost> _sorted() =>
+      [..._posts]..sort((a, b) => b.time.compareTo(a.time));
+
+  /// « Pour vous » : les publications des autres utilisateurs.
   @override
   List<VideoPost> feed() =>
-      [..._posts]..sort((a, b) => b.time.compareTo(a.time));
+      _sorted().where((p) => p.authorId != mockMeId).toList();
 
   @override
   List<VideoPost> userPosts(int userId) =>
-      feed().where((p) => p.authorId == userId).toList();
+      _sorted().where((p) => p.authorId == userId).toList();
 
   @override
   VideoPost publish({required String caption, String? mediaPath}) {
