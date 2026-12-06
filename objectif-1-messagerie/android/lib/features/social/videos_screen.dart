@@ -369,46 +369,81 @@ class _PostVideo extends StatefulWidget {
 }
 
 class _PostVideoState extends State<_PostVideo> {
-  late final VideoPlayerController _controller;
+  /// Un seul lecteur vit à la fois : la page visible. Les pages voisines que
+  /// le `PageView` garde en mémoire n'ouvrent pas de décodeur, sinon le
+  /// matériel (limité en décodeurs H.264) refuse la lecture et l'écran reste
+  /// sur l'indicateur de chargement.
+  VideoPlayerController? _controller;
   bool _ready = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.file(File(widget.path))
-      ..setLooping(true)
-      ..initialize().then((_) {
-        if (!mounted) return;
-        setState(() => _ready = true);
-        if (widget.active) _controller.play();
-      });
+    if (widget.active) _start();
+  }
+
+  /// Ouvre et démarre le lecteur (une seule fois par page active).
+  Future<void> _start() async {
+    final current = _controller;
+    if (current != null) {
+      if (_ready) await current.play();
+      return;
+    }
+    final controller = VideoPlayerController.file(File(widget.path));
+    _controller = controller;
+    try {
+      await controller.initialize();
+      await controller.setLooping(true);
+      if (!mounted || _controller != controller) return;
+      setState(() => _ready = true);
+      if (widget.active) await controller.play();
+    } catch (error) {
+      debugPrint('Lecture vidéo impossible (${widget.path}) : $error');
+    }
+  }
+
+  /// Libère le décodeur : la page n'est plus visible.
+  void _stop() {
+    final controller = _controller;
+    _controller = null;
+    _ready = false;
+    controller?.pause();
+    controller?.dispose();
+    if (mounted) setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant _PostVideo old) {
     super.didUpdateWidget(old);
-    if (!_ready) return;
-    widget.active ? _controller.play() : _controller.pause();
+    if (widget.active) {
+      _start();
+    } else if (_controller != null) {
+      _stop();
+    }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
+    _controller = null;
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Colors.black,
-    child: _ready
-        ? Center(
-            child: AspectRatio(
-              aspectRatio: _controller.value.aspectRatio,
-              child: VideoPlayer(_controller),
-            ),
-          )
-        : const Center(child: CircularProgressIndicator(color: Colors.white)),
-  );
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    return ColoredBox(
+      color: Colors.black,
+      child: _ready && controller != null
+          ? Center(
+              child: AspectRatio(
+                aspectRatio: controller.value.aspectRatio,
+                child: VideoPlayer(controller),
+              ),
+            )
+          : const Center(child: CircularProgressIndicator(color: Colors.white)),
+    );
+  }
 }
 
 /// Commentaires et réponses d'une publication : ajouter, répondre, aimer, modifier et supprimer les siens.
