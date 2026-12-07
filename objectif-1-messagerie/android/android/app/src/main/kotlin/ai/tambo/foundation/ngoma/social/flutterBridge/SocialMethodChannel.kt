@@ -22,6 +22,8 @@ import io.flutter.plugin.common.MethodChannel
  *
  * Les lectures renvoient des listes/maps prêts pour les modèles Dart
  * (VideoPost / PostComment), les écritures renvoient l'objet à jour.
+ * `comments` renvoie une page `{items, hasMore}` : offset et limit sont
+ * demandés par l'écran, comme pour le fil.
  */
 object SocialMethodChannel {
 
@@ -97,7 +99,11 @@ object SocialMethodChannel {
 
             // ─── Commentaires ───────────────────────────────────────────────
             "comments" -> data(call, result) {
-                SocialController.comments(required(call, "postId"))
+                SocialController.comments(
+                    postId = required(call, "postId"),
+                    offset = intArg(call, "offset", 0),
+                    limit = intArg(call, "limit", SocialController.COMMENT_PAGE),
+                )
             }
 
             "addComment" -> data(call, result) {

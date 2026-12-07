@@ -224,37 +224,42 @@ object SocialController {
     // ─── Commentaires ───────────────────────────────────────────────────────
 
     /**
-     * Commentaires d'une publication, du plus ancien au plus récent.
+     * Une page de commentaires d'une publication, du plus ancien au plus récent.
      *
-     * Lecture par tranches de [COMMENT_PAGE] : chaque requête est bornée et les
-     * likes ne sont chargés que pour les commentaires lus. Le contrat ne change
-     * pas — la liste complète est toujours renvoyée, l'écran n'a rien à demander.
+     * [limit] est borné à [MAX_PAGE] et une ligne de plus que la page est lue :
+     * sa présence indique qu'il reste des commentaires, sans compter toute la
+     * table. Les likes ne sont chargés que pour les commentaires renvoyés.
      */
     context(_: TmsScope)
-    fun comments(postId: Long): List<Map<String, Any?>> {
+    fun comments(
+        postId: Long,
+        offset: Int = 0,
+        limit: Int = COMMENT_PAGE,
+    ): Map<String, Any?> {
         val post = postOrNull(postId)
             ?: throw SocialException(SocialException.POST_NOT_FOUND, "Publication introuvable")
-        if (post.deletedAt.exists()) return emptyList()
+        if (post.deletedAt.exists()) return commentsPage(emptyList(), false)
 
         val c = Comment.tms.lambda
-        val rows = ArrayList<Comment>()
-        var offset = 0
-        while (true) {
-            val page = Comment.tms.with(c).lazy()
-                .filter(c.post eq post)
-                .order(+c._id)
-                .sub(COMMENT_PAGE, offset)
-                .build()
-                .toList()
-            rows += page
-            // Dernière tranche : on s'arrête, sinon la suivante serait vide.
-            if (page.size < COMMENT_PAGE) break
-            offset += page.size
-        }
+        val size = limit.coerceIn(1, MAX_PAGE)
+        val rows = Comment.tms.with(c).lazy()
+            .filter(c.post eq post)
+            .order(+c._id)
+            .sub(size + 1, offset.coerceAtLeast(0))
+            .build()
+            .toList()
+        val page = if (rows.size > size) rows.subList(0, size) else rows
 
-        val likes = likesByComment(rows)
-        return rows.map { commentDto(it, likes[localId(it)].orEmpty()) }
+        val likes = likesByComment(page)
+        return commentsPage(
+            page.map { commentDto(it, likes[localId(it)].orEmpty()) },
+            rows.size > size,
+        )
     }
+
+    /** Réponse paginée : la page lue et l'indication qu'une autre existe. */
+    private fun commentsPage(items: List<Map<String, Any?>>, hasMore: Boolean): Map<String, Any?> =
+        mapOf("items" to items, "hasMore" to hasMore)
 
     /**
      * Ajoute un commentaire ou une réponse.
