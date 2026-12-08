@@ -272,19 +272,16 @@ object MessagingController {
             if (already != null) return messageDto(already, me)
         }
 
+        // Comme le mock de Foundation : le message cité doit exister dans la conversation, même supprimé
         val replyTo = replyToId?.let { id ->
             val m = Message.tms.lambda
-            val quoted = Message.tms.with(m).lazy()
+            Message.tms.with(m).lazy()
                 .filter((m._id eq id) and (m.conversation eq conversation))
                 .sub(1, 0)
                 .build()
                 .toList()
                 .firstOrNull()
                 ?: throw MessagingException(MessagingException.MESSAGE_NOT_FOUND, "Message cité introuvable")
-            if (quoted.deletedAt.exists()) {
-                throw MessagingException(MessagingException.ACTION_NOT_ALLOWED, "Impossible de répondre à un message supprimé")
-            }
-            quoted
         }
 
         val now = now()
@@ -527,20 +524,29 @@ object MessagingController {
             "isForwarded" to false,
             "delivery" to "sent",
             "replyToId" to replyTo?.let { localId(it) },
-            "replyTo" to replyTo?.let {
-                mapOf(
-                    "id" to localId(it),
-                    "senderLabel" to displayName(it.sender_),
-                    "preview" to if (it.deletedAt.exists()) "Message supprimé" else it.content_,
-                    "type" to "text",
-                )
-            },
+            "replyTo" to replyTo?.let { quoteDto(it, me) },
             "reactions" to emptyList<Map<String, Any?>>(),
             "attachments" to emptyList<Map<String, Any?>>(),
             "canEdit" to (isMine && !isDeleted),
             "canDeleteForEveryone" to (isMine && !isDeleted),
             // Ordre d'affichage : l'identifiant local (croissant).
             "seq" to localId(message),
+        )
+    }
+
+    // Le message cité, comme MessageQuoteDto dans le mock de Foundation : « Vous » pour ses propres messages
+    private fun quoteDto(quoted: Message, me: User): Map<String, Any?> {
+        val author = if (quoted.sender.available()) quoted.sender_ else null
+        val label = when {
+            author == null -> ""
+            localId(author) == localId(me) -> "Vous"
+            else -> displayName(author)
+        }
+        return mapOf(
+            "id" to localId(quoted),
+            "senderLabel" to label,
+            "preview" to if (quoted.deletedAt.exists()) "Message supprimé" else quoted.content_,
+            "type" to null,   // type de la pièce jointe citée : aucune dans le Module 1
         )
     }
 
