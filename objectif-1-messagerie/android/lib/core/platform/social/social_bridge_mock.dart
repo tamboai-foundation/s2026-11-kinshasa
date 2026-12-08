@@ -177,22 +177,6 @@ class VideoBridgeMock extends ChangeNotifier implements VideoBridge {
         ..sort((a, b) => a.time.compareTo(b.time));
 
   @override
-  int commentCount(int postId) =>
-      _notes.where((c) => c.postId == postId && !c.deleted).length;
-
-  @override
-  bool commentsLoaded(int postId) => true;
-
-  @override
-  bool commentsLoading(int postId) => false;
-
-  @override
-  bool hasMoreComments(int postId) => false;
-
-  @override
-  Future<void> loadMoreComments(int postId) async {}
-
-  @override
   void addComment(int postId, String text, {int? parentId}) {
     _notes.add(
       PostComment(

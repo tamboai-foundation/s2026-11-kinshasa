@@ -33,12 +33,6 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
   static const _pageSize = 50;
   static const _maxFeed = 200;
 
-  /// Taille d'une tranche de commentaires (bornée nativement à 50).
-  static const _commentPage = 50;
-
-  /// Nombre maximal de tranches rechargées d'un coup après une écriture.
-  static const _maxCommentsWindow = 200;
-
   StreamSubscription<String>? _signals;
   bool _disposed = false;
 
@@ -49,15 +43,6 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
   final List<VideoPost> _mine = [];
   final Map<int, List<PostComment>> _comments = {};
   final Set<int> _loadingComments = {};
-
-  /// Première page reçue pour la publication (distinguer « chargement » de « vide »).
-  final Set<int> _loadedComments = {};
-
-  /// Il reste des commentaires au-delà de ceux déjà chargés.
-  final Set<int> _moreComments = {};
-
-  /// Rafraîchissement demandé pendant un chargement : relancé à la fin.
-  final Set<int> _commentsRefreshPending = {};
 
   bool _feedStarted = false;
   bool _feedLoading = false;
@@ -101,55 +86,6 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
     if (postId < 0 || _pendingPosts.contains(postId)) return const [];
     _ensureComments(postId);
     return List<PostComment>.unmodifiable(_comments[postId] ?? const []);
-  }
-
-  @override
-  int commentCount(int postId) {
-    if (postId < 0 || _pendingPosts.contains(postId)) return 0;
-    _ensureComments(postId);
-    return (_comments[postId] ?? const <PostComment>[])
-        .where((c) => !c.deleted)
-        .length;
-  }
-
-  @override
-  bool commentsLoaded(int postId) => _loadedComments.contains(postId);
-
-  @override
-  bool commentsLoading(int postId) => _loadingComments.contains(postId);
-
-  @override
-  bool hasMoreComments(int postId) => _moreComments.contains(postId);
-
-  @override
-  Future<void> loadMoreComments(int postId) async {
-    if (postId < 0 || !_moreComments.contains(postId)) return;
-    if (!_loadingComments.add(postId)) return;
-    final generation = _generation;
-    _notify();
-    try {
-      final page = await _fetchComments(
-        postId,
-        _remoteCommentCount(postId),
-        _commentPage,
-      );
-      if (generation != _generation) return;
-      final list = _comments.putIfAbsent(postId, () => []);
-      for (final comment in page.items) {
-        _insertComment(list, comment);
-      }
-      if (page.hasMore) {
-        _moreComments.add(postId);
-      } else {
-        _moreComments.remove(postId);
-      }
-      _notify();
-    } catch (e) {
-      _fail('comments', e);
-    } finally {
-      _loadingComments.remove(postId);
-      _notify();
-    }
   }
 
   // ─── Publications ────────────────────────────────────────────────────────
@@ -199,7 +135,12 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
       return p.copyWith(likes: likes);
     });
     unawaited(
-      _write('toggleLike', {'postId': postId}, _replacePost),
+      _write(
+        'toggleLike',
+        {'postId': postId},
+        _replacePost,
+        onFailure: () => _refreshMine(),
+      ),
     );
   }
 
@@ -233,6 +174,7 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
         'editComment',
         {'commentId': commentId, 'text': text},
         (raw) => _replaceComment(current.postId, raw),
+        onFailure: () => _reloadComments(current.postId),
       ),
     );
   }
@@ -250,6 +192,7 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
         'removeComment',
         {'commentId': commentId},
         (_) => _reloadComments(current.postId),
+        onFailure: () => _reloadComments(current.postId),
       ),
     );
   }
@@ -269,6 +212,7 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
         'toggleCommentLike',
         {'commentId': commentId},
         (raw) => _replaceComment(current.postId, raw),
+        onFailure: () => _reloadComments(current.postId),
       ),
     );
   }
@@ -284,9 +228,6 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
     _mine.clear();
     _comments.clear();
     _loadingComments.clear();
-    _loadedComments.clear();
-    _moreComments.clear();
-    _commentsRefreshPending.clear();
     _pendingPosts.clear();
     _tempId = 0;
     _feedStarted = false;
@@ -411,100 +352,26 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
   }
 
   void _ensureComments(int postId) {
-    if (_loadedComments.contains(postId)) return;
-    if (_loadingComments.contains(postId)) return;
+    if (_comments.containsKey(postId)) return;
+    if (!_loadingComments.add(postId)) return;
     unawaited(_reloadComments(postId));
   }
 
-  /// Recharge la fenêtre déjà affichée : la première page, ou davantage si
-  /// l'écran en a demandé plusieurs. Après une écriture, les tranches lues
-  /// restent cohérentes sans relire toute la table.
   Future<void> _reloadComments(int postId) async {
-    if (!_loadingComments.add(postId)) {
-      _commentsRefreshPending.add(postId);
-      return;
-    }
-    final generation = _generation;
+    _loadingComments.add(postId);
     try {
-      final wanted = _remoteCommentCount(postId)
-          .clamp(_commentPage, _maxCommentsWindow)
-          .toInt();
-      final collected = <PostComment>[];
-      var offset = 0;
-      var hasMore = false;
-      while (collected.length < wanted) {
-        final size = (wanted - collected.length).clamp(1, _commentPage).toInt();
-        final page = await _fetchComments(postId, offset, size);
-        collected.addAll(page.items);
-        hasMore = page.hasMore;
-        if (!page.hasMore || page.items.isEmpty) break;
-        offset += page.items.length;
-      }
-      if (generation != _generation) return;
-      final list = <PostComment>[];
-      for (final comment in collected) {
-        _insertComment(list, comment);
-      }
-      // Ce qui est connu au-delà de la fenêtre (un commentaire tout juste
-      // publié) et les envois en attente restent affichés.
-      final newest = collected.isEmpty ? -1 : collected.last.id;
-      for (final comment in _comments[postId] ?? const <PostComment>[]) {
-        if (comment.id < 0 || comment.id > newest) _insertComment(list, comment);
-      }
-      _comments[postId] = list;
-      _loadedComments.add(postId);
-      if (hasMore) {
-        _moreComments.add(postId);
-      } else {
-        _moreComments.remove(postId);
-      }
+      final raw = await _methods.invokeMethod<List<dynamic>>('comments', {
+        'postId': postId,
+      });
+      _comments[postId] = (raw ?? const [])
+          .map((e) => _comment(Map<String, dynamic>.from(e as Map)))
+          .toList();
       _notify();
     } catch (e) {
       _fail('comments', e);
     } finally {
       _loadingComments.remove(postId);
     }
-    if (_commentsRefreshPending.remove(postId)) {
-      unawaited(_reloadComments(postId));
-    }
-  }
-
-  /// Lit une tranche de commentaires par le canal.
-  Future<_CommentsPage> _fetchComments(int postId, int offset, int limit) async {
-    final raw = await _methods.invokeMethod<Map<dynamic, dynamic>>('comments', {
-      'postId': postId,
-      'offset': offset,
-      'limit': limit,
-    });
-    final items = ((raw?['items'] as List<dynamic>?) ?? const <dynamic>[])
-        .map((e) => _comment(Map<String, dynamic>.from(e as Map)))
-        .toList();
-    return _CommentsPage(items, raw?['hasMore'] as bool? ?? false);
-  }
-
-  /// Nombre de commentaires venus du natif : les envois en attente, d'identifiant
-  /// négatif, ne décalent pas la tranche suivante.
-  int _remoteCommentCount(int postId) =>
-      (_comments[postId] ?? const <PostComment>[]).where((c) => c.id > 0).length;
-
-  /// Insère en gardant l'ordre natif (identifiant croissant, envois en attente
-  /// — identifiants négatifs — à la fin).
-  void _insertComment(List<PostComment> list, PostComment comment) {
-    final index = list.indexWhere((c) => c.id == comment.id);
-    if (index >= 0) {
-      list[index] = comment;
-      return;
-    }
-    var at = list.length;
-    if (comment.id >= 0) {
-      for (var i = 0; i < list.length; i++) {
-        if (list[i].id < 0 || list[i].id > comment.id) {
-          at = i;
-          break;
-        }
-      }
-    }
-    list.insert(at, comment);
   }
 
   // ─── Écritures ───────────────────────────────────────────────────────────
@@ -548,7 +415,11 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
       });
       final real = _comment(Map<String, dynamic>.from(raw as Map));
       final list = _comments.putIfAbsent(postId, () => []);
-      final index = list.indexWhere((c) => c.id == optimistic.id);
+      // Le commentaire optimiste peut avoir déjà été remplacé par le
+      // rechargement déclenché juste après l'envoi : on retire l'entrée en
+      // attente puis on insère par identifiant, sans jamais doublonner.
+      list.removeWhere((c) => c.id == optimistic.id);
+      final index = list.indexWhere((c) => c.id == real.id);
       if (index >= 0) {
         list[index] = real;
       } else {
@@ -575,11 +446,16 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
   }
 
   /// Appelle une méthode et applique la réponse avec [apply].
+  ///
+  /// En cas d'échec, la modification optimiste est fausse : on recharge ce que
+  /// le natif a réellement enregistré ([onFailure] pour un commentaire, le fil
+  /// sinon), au lieu de laisser l'écran afficher un changement qui n'a pas eu lieu.
   Future<void> _write(
     String method,
     Map<String, Object?> args,
-    void Function(Object? raw) apply,
-  ) async {
+    void Function(Object? raw) apply, {
+    void Function()? onFailure,
+  }) async {
     try {
       final raw = await _methods.invokeMethod<dynamic>(method, args);
       apply(raw);
@@ -587,6 +463,7 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
     } catch (e) {
       _fail(method, e);
       unawaited(_refreshFeed());
+      onFailure?.call();
     }
   }
 
@@ -597,10 +474,14 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
 
   void _replaceComment(int postId, Object? raw) {
     if (raw is! Map) return;
-    _insertComment(
-      _comments.putIfAbsent(postId, () => []),
-      _comment(Map<String, dynamic>.from(raw)),
-    );
+    final comment = _comment(Map<String, dynamic>.from(raw));
+    final list = _comments.putIfAbsent(postId, () => []);
+    final index = list.indexWhere((c) => c.id == comment.id);
+    if (index >= 0) {
+      list[index] = comment;
+    } else {
+      list.add(comment);
+    }
   }
 
   // ─── Signaux ─────────────────────────────────────────────────────────────
@@ -723,12 +604,4 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
   Set<int> _ids(Object? raw) => raw is List
       ? raw.map((e) => (e as num).toInt()).toSet()
       : <int>{};
-}
-
-/// Une tranche de commentaires : les éléments lus et l'indication qu'une autre existe.
-class _CommentsPage {
-  const _CommentsPage(this.items, this.hasMore);
-
-  final List<PostComment> items;
-  final bool hasMore;
 }

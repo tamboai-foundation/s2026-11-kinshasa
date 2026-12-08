@@ -36,27 +36,7 @@ abstract class VideoBridge implements Listenable {
 
   /// Aime ou n'aime plus (bascule) pour l'utilisateur connecté.
   void toggleLike(int postId);
-
-  /// Commentaires déjà chargés pour [postId], du plus ancien au plus récent.
-  /// La première page est demandée au premier accès, les suivantes par
-  /// [loadMoreComments].
   List<PostComment> comments(int postId);
-
-  /// Nombre de commentaires chargés, hors supprimés. Tant que
-  /// [hasMoreComments] est vrai, la valeur n'est qu'un minimum.
-  int commentCount(int postId);
-
-  /// Première page reçue : l'écran distingue « chargement » de « aucun commentaire ».
-  bool commentsLoaded(int postId);
-
-  /// Une tranche de commentaires est en cours de lecture.
-  bool commentsLoading(int postId);
-
-  /// D'autres commentaires existent au-delà de ceux déjà chargés.
-  bool hasMoreComments(int postId);
-
-  /// Lit la tranche suivante ; sans effet si tout est déjà chargé.
-  Future<void> loadMoreComments(int postId);
   void addComment(int postId, String text, {int? parentId});
   void editComment(int commentId, String text);
   void removeComment(int commentId);

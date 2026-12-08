@@ -49,7 +49,8 @@ object SocialController {
     const val MAX_CAPTION = 2200
     const val MAX_COMMENT = 1000
 
-    private const val MAX_MEDIA_BYTES = 25L * 1024L * 1024L
+    /** 100 Mo : une vidéo de galerie dépasse souvent les 25 Mo d'origine. */
+    private const val MAX_MEDIA_BYTES = 100L * 1024L * 1024L
 
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
     private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "m4v", "mkv", "webm", "avi", "3gp", "3g2")
@@ -181,8 +182,10 @@ object SocialController {
             comment.deletedAt_ = now
             comment.text_ = ""
             comment.update()
-            deleteCommentLikes(comment)
         }
+        // Une seule requête pour les likes de tous les commentaires, au lieu
+        // d'une requête par commentaire.
+        deleteCommentLikes(comments)
         deletePostLikes(post)
 
         SocialSignals.emit(SocialSignals.FEED)
@@ -216,50 +219,47 @@ object SocialController {
             }.save()
         }
 
+        // Pas de signal FEED : la réponse renvoie déjà la publication à jour et
+        // un rechargement du fil (200 lignes + leurs likes) pour un j'aime est
+        // disproportionné. Les autres écrans du fil sont prévenus par `post:X`.
         SocialSignals.emit(SocialSignals.post(postId))
-        SocialSignals.emit(SocialSignals.FEED)
         return postDto(post, likerIds(post))
     }
 
     // ─── Commentaires ───────────────────────────────────────────────────────
 
     /**
-     * Une page de commentaires d'une publication, du plus ancien au plus récent.
+     * Commentaires d'une publication, du plus ancien au plus récent.
      *
-     * [limit] est borné à [MAX_PAGE] et une ligne de plus que la page est lue :
-     * sa présence indique qu'il reste des commentaires, sans compter toute la
-     * table. Les likes ne sont chargés que pour les commentaires renvoyés.
+     * Le contrat ne change pas : l'écran reçoit la liste complète. La lecture
+     * se fait par tranches de [COMMENT_PAGE] pour ne jamais demander toute la
+     * table d'un coup (règle TModeler §23.2), et les likes ne sont chargés que
+     * pour les commentaires réellement lus.
      */
     context(_: TmsScope)
-    fun comments(
-        postId: Long,
-        offset: Int = 0,
-        limit: Int = COMMENT_PAGE,
-    ): Map<String, Any?> {
+    fun comments(postId: Long): List<Map<String, Any?>> {
         val post = postOrNull(postId)
             ?: throw SocialException(SocialException.POST_NOT_FOUND, "Publication introuvable")
-        if (post.deletedAt.exists()) return commentsPage(emptyList(), false)
+        if (post.deletedAt.exists()) return emptyList()
 
         val c = Comment.tms.lambda
-        val size = limit.coerceIn(1, MAX_PAGE)
-        val rows = Comment.tms.with(c).lazy()
-            .filter(c.post eq post)
-            .order(+c._id)
-            .sub(size + 1, offset.coerceAtLeast(0))
-            .build()
-            .toList()
-        val page = if (rows.size > size) rows.subList(0, size) else rows
+        val rows = ArrayList<Comment>()
+        var offset = 0
+        while (true) {
+            val page = Comment.tms.with(c).lazy()
+                .filter(c.post eq post)
+                .order(+c._id)
+                .sub(COMMENT_PAGE, offset)
+                .build()
+                .toList()
+            rows += page
+            if (page.size < COMMENT_PAGE) break
+            offset += page.size
+        }
 
-        val likes = likesByComment(page)
-        return commentsPage(
-            page.map { commentDto(it, likes[localId(it)].orEmpty()) },
-            rows.size > size,
-        )
+        val likes = likesByComment(rows)
+        return rows.map { commentDto(it, likes[localId(it)].orEmpty()) }
     }
-
-    /** Réponse paginée : la page lue et l'indication qu'une autre existe. */
-    private fun commentsPage(items: List<Map<String, Any?>>, hasMore: Boolean): Map<String, Any?> =
-        mapOf("items" to items, "hasMore" to hasMore)
 
     /**
      * Ajoute un commentaire ou une réponse.
@@ -441,9 +441,15 @@ object SocialController {
 
     context(_: TmsScope)
     private fun deleteCommentLikes(comment: Comment) {
+        deleteCommentLikes(listOf(comment))
+    }
+
+    context(_: TmsScope)
+    private fun deleteCommentLikes(comments: List<Comment>) {
+        if (comments.isEmpty()) return
         val l = CommentLike.tms.lambda
         val likes = CommentLike.tms.with(l).lazy()
-            .filter(l.comment eq comment)
+            .filter(l.comment into comments)
             .build()
             .toList()
         for (like in likes) like.delete()

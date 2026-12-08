@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:ngoma/core/platform/social/social_bridge.dart';
+import 'package:ngoma/core/platform/social/social_bridge_native.dart';
 import 'package:video_player/video_player.dart';
 import 'package:ngoma_design/ngoma_design.dart';
 
@@ -25,8 +26,39 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
   int _page = 0;
   final PageController _controller = PageController();
 
+  VideoBridge? _bridge;
+  String? _shownError;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bridge = ref.read(videoBridgeProvider);
+    if (identical(bridge, _bridge)) return;
+    _bridge?.removeListener(_reportError);
+    _bridge = bridge..addListener(_reportError);
+  }
+
+  /// Une écriture refusée par le natif (média trop volumineux, commentaire
+  /// supprimé entre-temps, session fermée…) ne doit pas passer inaperçue : le
+  /// bridge publie son dernier message, affiché une seule fois par erreur.
+  void _reportError() {
+    final bridge = _bridge;
+    final error = bridge is VideoBridgeNative ? bridge.lastError : null;
+    if (error == null || error == _shownError) return;
+    _shownError = error;
+    final separator = error.indexOf(': ');
+    final message = separator < 0 ? error : error.substring(separator + 2);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    });
+  }
+
   @override
   void dispose() {
+    _bridge?.removeListener(_reportError);
     _controller.dispose();
     super.dispose();
   }
@@ -242,10 +274,7 @@ class _VideoPage extends StatelessWidget {
     final me = users.me.id;
     final author = users.user(post.authorId)?.name ?? 'Utilisateur';
     final liked = post.likes.contains(me);
-    // Le nombre exact n'est connu qu'après le chargement complet des pages :
-    // le « + » signale qu'il reste des commentaires non lus.
-    final count = bridge.commentCount(post.id);
-    final moreComments = bridge.hasMoreComments(post.id);
+    final count = bridge.comments(post.id).where((c) => !c.deleted).length;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -318,7 +347,7 @@ class _VideoPage extends StatelessWidget {
               const SizedBox(height: 18),
               _Action(
                 icon: '💬',
-                label: moreComments ? '$count+' : '$count',
+                label: '$count',
                 onTap: () => showCommentsSheet(context, post.id),
               ),
               if (post.authorId == me) ...[
@@ -469,28 +498,11 @@ class _CommentsSheet extends ConsumerStatefulWidget {
 
 class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   final TextEditingController _text = TextEditingController();
-  final ScrollController _scroll = ScrollController();
   PostComment? _replyTo;
   PostComment? _editing;
 
   @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_onScroll);
-  }
-
-  /// Arrivé en bas de la liste : la tranche suivante est demandée au natif.
-  void _onScroll() {
-    if (!_scroll.hasClients) return;
-    final position = _scroll.position;
-    if (position.pixels >= position.maxScrollExtent - 160) {
-      ref.read(videoBridgeProvider).loadMoreComments(widget.postId);
-    }
-  }
-
-  @override
   void dispose() {
-    _scroll.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -526,9 +538,6 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
           listenable: bridge,
           builder: (context, _) {
             final all = bridge.comments(widget.postId);
-            final loaded = bridge.commentsLoaded(widget.postId);
-            final loading = bridge.commentsLoading(widget.postId);
-            final hasMore = bridge.hasMoreComments(widget.postId);
             final visible = all
                 .where((c) => !c.deleted || all.any((r) => r.parentId == c.id && !r.deleted))
                 .toList();
@@ -598,19 +607,16 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Commentaires (${bridge.commentCount(widget.postId)}${hasMore ? '+' : ''})',
+                      'Commentaires (${all.where((c) => !c.deleted).length})',
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                     ),
                   ),
                 ),
                 const Divider(),
                 Expanded(
-                  child: !loaded && loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : roots.isEmpty
+                  child: roots.isEmpty
                       ? const Center(child: Text('Aucun commentaire. Soyez le premier !'))
                       : ListView(
-                          controller: _scroll,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           children: [
                             for (final c in roots) ...[
@@ -618,24 +624,6 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                               for (final r in visible.where((x) => x.parentId == c.id))
                                 Padding(padding: const EdgeInsets.only(left: 42), child: line(r)),
                             ],
-                            if (hasMore)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                child: Center(
-                                  child: TextButton(
-                                    onPressed: loading
-                                        ? null
-                                        : () => bridge.loadMoreComments(widget.postId),
-                                    child: loading
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(strokeWidth: 2),
-                                          )
-                                        : const Text('Voir plus de commentaires'),
-                                  ),
-                                ),
-                              ),
                           ],
                         ),
                 ),
