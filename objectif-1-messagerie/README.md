@@ -28,3 +28,4 @@ Le détail et l'état de vos tâches sont sur le site Foundation, dans « Mes t�
 - Sekou KOUROUMA
 - Mélanie BANAG YAKAM
 - Test Git : Salimata WELE
+- Bourama Dembélé
