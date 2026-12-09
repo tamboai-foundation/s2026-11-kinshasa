@@ -30,7 +30,7 @@ object AuthController {
         return null
     }
 
-    // Inscription avec le « Nom complet » de l'écran ; comme dans le mock de Foundation, le compte est connecté tout de suite
+    // Inscription avec le « Nom complet » de l'écran ; le compte n'est pas connecté, car l'écran demande ensuite de se connecter
     context(_: TmsScope)
     fun signUp(name: String, mail: String, phone: String, password: String): SignUpResult {
         // 1) les règles sont vérifiées ici, pas dans l'écran
@@ -60,7 +60,6 @@ object AuthController {
             it.save()
         }
 
-        AuthSession.signIn(user)
         return SignUpResult.Success(user._id_, mail)
     }
 
