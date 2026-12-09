@@ -65,7 +65,6 @@ object NGomaTm {
         Post.tms.commit()
         Comment.tms.commit()
         Reaction.tms.commit()
-        CommentLike.tms.commit()
         DevSeed.run()
     }
 }
