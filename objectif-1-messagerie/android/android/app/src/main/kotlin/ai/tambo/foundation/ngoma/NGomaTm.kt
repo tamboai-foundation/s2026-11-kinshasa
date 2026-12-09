@@ -64,6 +64,11 @@ object NGomaTm {
         // Module 3 · Publications et interactions (Reaction pointe vers Post et Comment : eux d'abord)
         Post.tms.commit()
         Comment.tms.commit()
+<<<<<<< Updated upstream
         Reaction.tms.commit()
+=======
+        CommentLike.tms.commit()
+        DevSeed.run()
+>>>>>>> Stashed changes
     }
 }
