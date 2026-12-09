@@ -19,6 +19,8 @@ sealed class ActionResult {
     object NotSignedIn : ActionResult()
     object WrongPassword : ActionResult()
     object EmailAlreadyUsed : ActionResult()
+    object PhoneAlreadyUsed : ActionResult()
+    object InvalidPhone : ActionResult()
     object InvalidInput : ActionResult()
 }
 
