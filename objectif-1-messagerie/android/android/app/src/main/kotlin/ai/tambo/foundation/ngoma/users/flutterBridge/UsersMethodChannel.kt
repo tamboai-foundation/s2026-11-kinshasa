@@ -3,8 +3,9 @@ package ai.tambo.foundation.ngoma.users.flutterBridge
 import ai.tambo.foundation.ngoma.flutterBridge.argLong
 import ai.tambo.foundation.ngoma.flutterBridge.argString
 import ai.tambo.foundation.ngoma.users.controllers.AccountController
-import ai.tambo.foundation.ngoma.users.controllers.ProfileDirectoryController
-import ai.tambo.foundation.ngoma.users.controllers.SocialProfile
+import ai.tambo.foundation.ngoma.users.controllers.ActionResult
+import ai.tambo.foundation.ngoma.users.controllers.UserController
+import ai.tambo.foundation.ngoma.users.controllers.UserSummary
 import ai.tambo.foundation.ngoma.users.controllers.UsersSignals
 import ai.tambo.tmodeler.scheduler.TGate
 import ai.tambo.tmodeler.scheduler.TmsScope
@@ -13,6 +14,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 
 /**
  * Pont Flutter de l'annuaire utilisateurs (module 1 côté Dart).
@@ -29,6 +32,14 @@ object UsersMethodChannel {
     private const val METHODS = "com.ngoma/users"
     private const val EVENTS = "com.ngoma/users/events"
     private const val TAG = "NGomaUsers"
+    private const val MAX_LIMIT = 100
+
+    // Codes communs à tous les modules (NgomaErrorCode côté Dart)
+    private const val AUTH_REQUIRED = "AUTH_REQUIRED"
+    private const val VALIDATION_FAILED = "VALIDATION_FAILED"
+
+    // Erreur renvoyée telle quelle à Flutter (code + message)
+    private class UsersError(val code: String, message: String) : Exception(message)
 
     private var sink: EventChannel.EventSink? = null
 
@@ -55,26 +66,28 @@ object UsersMethodChannel {
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "me" -> data(call, result) {
-                ProfileDirectoryController.me()?.let { dto(it) }
+                UserController.me()?.let { dto(it) }
             }
 
+            // Comptes actifs, filtrés par la recherche dans la requête
             "list" -> data(call, result) {
-                ProfileDirectoryController.list(
+                UserController.searchUsers(
                     query = call.argString("query") ?: "",
-                    limit = call.argLong("limit")?.toInt() ?: 50,
+                    limit = (call.argLong("limit")?.toInt() ?: 50).coerceIn(1, MAX_LIMIT),
                 ).map { dto(it) }
             }
 
             "user" -> data(call, result) {
                 val id = call.argLong("userId")
-                if (id == null) null else ProfileDirectoryController.profile(id)?.let { dto(it) }
+                if (id == null) null else UserController.publicProfile(id)?.let { dto(it) }
             }
 
             "updateProfile" -> data(call, result) {
-                ProfileDirectoryController.updateMyProfile(
-                    name = call.argString("name") ?: "",
-                    bio = call.argString("bio"),
-                )?.let { dto(it) }
+                when (UserController.updateProfile(name = call.argString("name") ?: "", bio = call.argString("bio"))) {
+                    ActionResult.Success -> UserController.me()?.let { dto(it) }
+                    ActionResult.NotSignedIn -> throw UsersError(AUTH_REQUIRED, "Connectez-vous pour modifier votre profil.")
+                    else -> throw UsersError(VALIDATION_FAILED, "Entrez votre nom.")
+                }
             }
 
             // Idempotent : l'écran appelle d'abord le canal compte, qui a déjà
@@ -89,11 +102,12 @@ object UsersMethodChannel {
         }
     }
 
-    private fun dto(profile: SocialProfile): Map<String, Any?> = mapOf(
-        "id" to profile.userId,
-        "name" to profile.name,
-        "bio" to profile.bio,
-        "joinedAt" to profile.joinedAt?.toString(),
+    // La date part avec son fuseau (« Z ») : Flutter l'affiche à l'heure du téléphone
+    private fun dto(user: UserSummary): Map<String, Any?> = mapOf(
+        "id" to user.userId,
+        "name" to user.name,
+        "bio" to user.bio,
+        "joinedAt" to user.joinedAt?.toInstant(TimeZone.UTC)?.toString(),
     )
 
     private fun data(call: MethodCall, result: MethodChannel.Result, block: context(TmsScope) () -> Any?) {
@@ -103,8 +117,13 @@ object UsersMethodChannel {
                 outcome.fold(
                     onSuccess = { value -> result.success(value) },
                     onFailure = { e ->
-                        Log.e(TAG, "${call.method} -> USERS_ERROR", e)
-                        result.error("USERS_ERROR", e.message ?: e.javaClass.simpleName, null)
+                        if (e is UsersError) {
+                            Log.w(TAG, "${call.method} -> ${e.code} : ${e.message}")
+                            result.error(e.code, e.message, null)
+                        } else {
+                            Log.e(TAG, "${call.method} -> USERS_ERROR", e)
+                            result.error("USERS_ERROR", e.message ?: e.javaClass.simpleName, null)
+                        }
                     },
                 )
             }

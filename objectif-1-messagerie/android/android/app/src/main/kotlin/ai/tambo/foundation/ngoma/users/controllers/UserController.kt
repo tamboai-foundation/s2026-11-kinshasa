@@ -2,6 +2,7 @@ package ai.tambo.foundation.ngoma.users.controllers
 
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
+import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.foundation.ngoma.users.utils.isValidPhone
 import ai.tambo.foundation.ngoma.users.utils.normalizePhone
 import ai.tambo.foundation.ngoma.users.utils.now
@@ -12,11 +13,26 @@ import ai.tambo.tmodeler.scheduler.TmsScope
 
 object UserController {
 
+    // Nom affiché pour un compte supprimé, comme dans la messagerie
+    private const val DELETED_NAME = "Compte supprimé"
+
     context(_: TmsScope)
     fun getProfile(): Profile? {
         val user = AuthSession.currentUser() ?: return null
         val login = AuthSession.loginOf(user) ?: return null
         return Profile(user._id_, user.name_, login.email_, user.phone_, user.bio_, user.joinedAt_.toString())
+    }
+
+    // Le compte connecté pour l'annuaire ; null pour un invité
+    context(_: TmsScope)
+    fun me(): UserSummary? = AuthSession.currentUser()?.let { summary(it) }
+
+    // Profil public d'un utilisateur, même supprimé (ses publications gardent leur auteur) ; null s'il n'existe pas
+    context(_: TmsScope)
+    fun publicProfile(userId: Long): UserSummary? {
+        val u = User.tms.lambda
+        val user = User.tms.with(u).lazy().filter(u._id eq userId).sub(1, 0).build().toList().firstOrNull()
+        return user?.let { summary(it) }
     }
 
     // Comme UsersBridge.updateMyProfile({name, bio}) : null = inchangé ; le téléphone vient du contrat du compte
@@ -37,6 +53,7 @@ object UserController {
         if (tel != null) user.phone_ = tel
         user.updatedAt_ = now()
         user.update()
+        UsersSignals.emit(UsersSignals.profile(user._id_))
         return ActionResult.Success
     }
 
@@ -53,7 +70,7 @@ object UserController {
             .order(+u.name)
             .sub(limit, offset)
             .build()
-            .map { UserSummary(it._id_, it.name_, it.bio_) }
+            .map { summary(it) }
     }
 
     // Les comptes qui ont déjà ce numéro, même écrit autrement (voir phoneVariants) ; filtre dans la requête
@@ -65,4 +82,8 @@ object UserController {
         if (conditions.isEmpty()) return emptyList()
         return User.tms.with(u).lazy().filter(conditions.reduce { a, b -> a or b }).sub(max, 0).build().toList()
     }
+
+    private fun summary(user: User): UserSummary =
+        if (user.isDeleted()) UserSummary(user._id_, DELETED_NAME, "")
+        else UserSummary(user._id_, user.name_, user.bio_, user.joinedAt_)
 }
