@@ -535,7 +535,8 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
       child: SizedBox(
         height: MediaQuery.of(context).size.height * 0.7,
         child: ListenableBuilder(
-          listenable: bridge,
+          // Aussi l'annuaire : le nom d'un auteur lu à part (ex. « Compte supprimé ») s'affiche dès qu'il arrive
+          listenable: Listenable.merge([bridge, users]),
           builder: (context, _) {
             final all = bridge.comments(widget.postId);
             final visible = all
