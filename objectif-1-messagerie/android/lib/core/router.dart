@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ngoma/core/route_observer.dart';
 import 'package:ngoma/core/widgets/feature_setup_gate.dart';
 import 'package:ngoma/features/auth/auth_screen.dart';
 import 'package:ngoma/features/auth/forgot_password_screen.dart';
@@ -17,6 +18,7 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
 /// Chat lab: splash/login → chat setup → inbox → conversation.
 final router = GoRouter(
   navigatorKey: rootNavigatorKey,
+  observers: [appRouteObserver],
   initialLocation: '/',
   routes: [
     GoRoute(path: '/', builder: (context, state) => SplashScreen()),

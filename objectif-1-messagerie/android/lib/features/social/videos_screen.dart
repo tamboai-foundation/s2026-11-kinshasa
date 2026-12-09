@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:ngoma/core/platform/social/social_bridge.dart';
 import 'package:ngoma/core/platform/social/social_bridge_native.dart';
+import 'package:ngoma/core/route_observer.dart';
 import 'package:video_player/video_player.dart';
 import 'package:ngoma_design/ngoma_design.dart';
 
@@ -21,7 +23,7 @@ class VideosScreen extends ConsumerStatefulWidget {
   ConsumerState<VideosScreen> createState() => _VideosScreenState();
 }
 
-class _VideosScreenState extends ConsumerState<VideosScreen> {
+class _VideosScreenState extends ConsumerState<VideosScreen> with RouteAware {
   bool _mineOnly = false;
   int _page = 0;
   final PageController _controller = PageController();
@@ -29,13 +31,34 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
   VideoBridge? _bridge;
   String? _shownError;
 
+  /// Faux quand une autre page couvre l'écran (publication, profil…) : le son
+  /// de la vidéo doit s'arrêter, pas continuer derrière.
+  bool _covered = false;
+  ModalRoute<dynamic>? _route;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != _route) {
+      if (_route is PageRoute) appRouteObserver.unsubscribe(this);
+      _route = route;
+      if (route is PageRoute) appRouteObserver.subscribe(this, route);
+    }
     final bridge = ref.read(videoBridgeProvider);
     if (identical(bridge, _bridge)) return;
     _bridge?.removeListener(_reportError);
     _bridge = bridge..addListener(_reportError);
+  }
+
+  @override
+  void didPushNext() {
+    if (mounted) setState(() => _covered = true);
+  }
+
+  @override
+  void didPopNext() {
+    if (mounted) setState(() => _covered = false);
   }
 
   /// Une écriture refusée par le natif (média trop volumineux, commentaire
@@ -44,7 +67,12 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
   void _reportError() {
     final bridge = _bridge;
     final error = bridge is VideoBridgeNative ? bridge.lastError : null;
-    if (error == null || error == _shownError) return;
+    if (error == null) {
+      // Message déjà montré : le même refus doit pouvoir s'afficher encore.
+      _shownError = null;
+      return;
+    }
+    if (error == _shownError) return;
     _shownError = error;
     final separator = error.indexOf(': ');
     final message = separator < 0 ? error : error.substring(separator + 2);
@@ -58,6 +86,7 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
 
   @override
   void dispose() {
+    if (_route is PageRoute) appRouteObserver.unsubscribe(this);
     _bridge?.removeListener(_reportError);
     _controller.dispose();
     super.dispose();
@@ -127,7 +156,7 @@ class _VideosScreenState extends ConsumerState<VideosScreen> {
                   itemBuilder: (context, i) => _VideoPage(
                     key: ValueKey('${_mineOnly ? 'mine' : 'feed'}-${posts[i].id}'),
                     post: posts[i],
-                    active: i == _page,
+                    active: i == _page && !_covered,
                     bridge: bridge,
                     users: users,
                   ),
@@ -199,7 +228,11 @@ class _TopTab extends StatelessWidget {
 class _CaptionDialog extends StatefulWidget {
   final String initial;
 
-  const _CaptionDialog({required this.initial});
+  /// Vrai quand la publication a un média : une légende vide reste alors
+  /// valide. Sans média, la légende vide ne s'enregistre pas.
+  final bool allowEmpty;
+
+  const _CaptionDialog({required this.initial, required this.allowEmpty});
 
   @override
   State<_CaptionDialog> createState() => _CaptionDialogState();
@@ -209,6 +242,7 @@ class _CaptionDialogState extends State<_CaptionDialog> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initial,
   );
+  String? _error;
 
   @override
   void dispose() {
@@ -216,19 +250,44 @@ class _CaptionDialogState extends State<_CaptionDialog> {
     super.dispose();
   }
 
+  /// Contrôles locaux avant l'écriture : l'utilisateur voit pourquoi, le
+  /// dialogue reste ouvert et l'ancienne légende est conservée.
+  void _save() {
+    final text = _controller.text.trim();
+    if (text.isEmpty && !widget.allowEmpty) {
+      setState(() => _error = 'La légende ne doit pas être vide sans média.');
+      return;
+    }
+    if (text.length > maxCaptionLength) {
+      setState(
+        () => _error =
+            'La légende ne doit pas dépasser $maxCaptionLength caractères.',
+      );
+      return;
+    }
+    Navigator.pop(context, text);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Modifier la légende'),
-    content: TextField(controller: _controller, autofocus: true),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      maxLength: maxCaptionLength,
+      maxLengthEnforcement: MaxLengthEnforcement.none,
+      onChanged: (_) {
+        if (_error != null) setState(() => _error = null);
+      },
+      // 3 lignes : le message entier s'affiche, sans « … » à la fin.
+      decoration: InputDecoration(errorText: _error, errorMaxLines: 3),
+    ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Annuler'),
       ),
-      TextButton(
-        onPressed: () => Navigator.pop(context, _controller.text),
-        child: const Text('Enregistrer'),
-      ),
+      TextButton(onPressed: _save, child: const Text('Enregistrer')),
     ],
   );
 }
@@ -250,7 +309,8 @@ class _VideoPage extends StatelessWidget {
   Future<void> _edit(BuildContext context) async {
     final caption = await showDialog<String>(
       context: context,
-      builder: (context) => _CaptionDialog(initial: post.caption),
+      builder: (context) =>
+          _CaptionDialog(initial: post.caption, allowEmpty: post.hasMedia),
     );
     if (caption != null) bridge.editPost(post.id, caption);
   }
@@ -272,7 +332,7 @@ class _VideoPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final me = users.me.id;
-    final author = users.user(post.authorId)?.name ?? 'Utilisateur';
+    final author = users.displayName(post.authorId);
     final liked = post.likes.contains(me);
     final count = bridge.comments(post.id).where((c) => !c.deleted).length;
     return Stack(
@@ -456,8 +516,12 @@ class _PostVideoState extends State<_PostVideo> {
 
   @override
   void dispose() {
-    _controller?.dispose();
+    final controller = _controller;
     _controller = null;
+    // Couper le son avant de libérer : quitter l'écran ne doit pas laisser la
+    // piste audio jouer derrière.
+    controller?.pause();
+    controller?.dispose();
     super.dispose();
   }
 
@@ -510,6 +574,17 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   void _submit(VideoBridge bridge) {
     final value = _text.text.trim();
     if (value.isEmpty) return;
+    if (value.length > maxCommentLength) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Le commentaire ne doit pas dépasser $maxCommentLength caractères '
+            '(${value.length} saisis).',
+          ),
+        ),
+      );
+      return;
+    }
     final editing = _editing;
     final reply = _replyTo;
     if (editing != null) {
@@ -529,7 +604,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
     final bridge = ref.watch(videoBridgeProvider);
     final users = ref.watch(usersBridgeProvider);
     final me = users.me.id;
-    String name(int id) => users.user(id)?.name ?? 'Utilisateur';
+    String name(int id) => users.displayName(id);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SizedBox(
@@ -657,6 +732,10 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                       Expanded(
                         child: TextField(
                           controller: _text,
+                          maxLength: maxCommentLength,
+                          // Pas de troncature silencieuse : le compteur passe
+                          // au rouge et l'envoi affiche un avertissement.
+                          maxLengthEnforcement: MaxLengthEnforcement.none,
                           onSubmitted: (_) => _submit(bridge),
                           decoration: InputDecoration(
                             hintText: 'Ajouter un commentaire…',

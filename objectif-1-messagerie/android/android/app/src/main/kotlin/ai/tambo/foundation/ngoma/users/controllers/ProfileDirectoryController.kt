@@ -3,6 +3,7 @@ package ai.tambo.foundation.ngoma.users.controllers
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
 import ai.tambo.foundation.ngoma.users.utils.isActive
+import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
@@ -28,6 +29,9 @@ object ProfileDirectoryController {
 
     private const val MAX_LIMIT = 100
 
+    /** Nom affiché à la place du nom d'un compte supprimé, comme en messagerie. */
+    const val DELETED_NAME = "Compte supprimé"
+
     /** Profil du compte connecté, ou null pour un invité. */
     context(_: TmsScope)
     fun me(): SocialProfile? = AuthSession.currentUser()?.let { dto(it) }
@@ -38,6 +42,17 @@ object ProfileDirectoryController {
         val user = userById(userId) ?: return null
         if (!user.isActive()) return null
         return dto(user)
+    }
+
+    /**
+     * Nom affichable d'un auteur, même supprimé : un compte effacé garde une
+     * trace lisible (« Compte supprimé ») au lieu d'un profil introuvable.
+     * Null si l'utilisateur n'existe pas du tout.
+     */
+    context(_: TmsScope)
+    fun displayName(userId: Long): String? {
+        val user = userById(userId) ?: return null
+        return if (user.isDeleted()) DELETED_NAME else user.name_
     }
 
     /**
