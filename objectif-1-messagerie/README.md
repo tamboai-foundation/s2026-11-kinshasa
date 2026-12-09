@@ -19,12 +19,9 @@ Le détail et l'état de vos tâches sont sur le site Foundation, dans « Mes t�
 ## Test git
 - Mahaliana Fitiavana
 - Benjamin Kasereka Vinyatsi
-- Melvine Mokam
-- Joel Elangue
 - Merci-R.-BOLEBANTOU
 - Elsy CHARLES
 - Sandratra Raoelison
-- Evan's Ambadiang
 - Sekou KOUROUMA
 - Mélanie BANAG YAKAM
-- Test Git : Salimata WELE
+- Salimata WELE
