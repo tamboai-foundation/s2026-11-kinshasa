@@ -90,7 +90,7 @@ object UsersMethodChannel {
                 val labels = mutableMapOf<Long, String>()
                 for (raw in ids) {
                     val id = (raw as? Number)?.toLong() ?: continue
-                    val name = ProfileDirectoryController.displayName(id) ?: continue
+                    val name = UserController.publicProfile(id)?.name ?: continue
                     labels[id] = name
                 }
                 labels
