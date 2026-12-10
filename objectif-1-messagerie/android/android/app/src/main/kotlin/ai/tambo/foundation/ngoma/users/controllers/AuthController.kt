@@ -5,6 +5,7 @@ import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
 import ai.tambo.foundation.ngoma.users.utils.PasswordHasher
 import ai.tambo.foundation.ngoma.users.utils.accountStatus
+import ai.tambo.foundation.ngoma.users.utils.isValidPhone
 import ai.tambo.foundation.ngoma.users.utils.normalizeEmail
 import ai.tambo.foundation.ngoma.users.utils.normalizePhone
 import ai.tambo.foundation.ngoma.users.utils.now
@@ -29,7 +30,7 @@ object AuthController {
         return null
     }
 
-    // Inscription avec le « Nom complet » de l'écran ; comme dans le mock de Foundation, le compte est connecté tout de suite
+    // Inscription avec le « Nom complet » de l'écran ; le compte n'est pas connecté, car l'écran demande ensuite de se connecter
     context(_: TmsScope)
     fun signUp(name: String, mail: String, phone: String, password: String): SignUpResult {
         // 1) les règles sont vérifiées ici, pas dans l'écran
@@ -38,8 +39,10 @@ object AuthController {
         if (password.length < MIN_PASSWORD_LENGTH) {
             return SignUpResult.InvalidInput("Le mot de passe doit contenir au moins $MIN_PASSWORD_LENGTH caractères.")
         }
+        // Même message que l'écran de Foundation, qui ne compte que les chiffres
+        if (!isValidPhone(phone)) return SignUpResult.InvalidInput("Entrez un numéro valide.")
         val tel = normalizePhone(phone)
-        if (tel.isNotEmpty() && userByPhone(tel) != null) return SignUpResult.PhoneAlreadyUsed
+        if (UserController.usersWithPhone(tel).isNotEmpty()) return SignUpResult.PhoneAlreadyUsed
 
         // 2) création de l'utilisateur
         val user = User().also {
@@ -57,7 +60,6 @@ object AuthController {
             it.save()
         }
 
-        AuthSession.signIn(user)
         return SignUpResult.Success(user._id_, mail)
     }
 
@@ -93,15 +95,10 @@ object AuthController {
             return Credential.tms.with(l).lazy().filter(l.email eq normalizeEmail(id))
                 .sub(1, 0).build().toList().firstOrNull()
         }
-        val tel = normalizePhone(id)
-        if (tel.isEmpty()) return null
-        val user = userByPhone(tel) ?: return null
+        // Ni email ni numéro valide (ex. « abc690000001 ») : aucun compte
+        if (!isValidPhone(id)) return null
+        // Le même numéro peut être écrit autrement (indicatif, 0 du début) : un seul compte doit correspondre
+        val user = UserController.usersWithPhone(normalizePhone(id)).singleOrNull() ?: return null
         return AuthSession.loginOf(user)
-    }
-
-    context(_: TmsScope)
-    private fun userByPhone(tel: String): User? {
-        val u = User.tms.lambda
-        return User.tms.with(u).lazy().filter(u.phone eq tel).sub(1, 0).build().toList().firstOrNull()
     }
 }

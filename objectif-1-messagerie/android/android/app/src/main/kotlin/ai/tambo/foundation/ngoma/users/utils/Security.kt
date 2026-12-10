@@ -23,8 +23,46 @@ internal fun now() =
 
 internal fun normalizeEmail(mail: String) = mail.trim().lowercase()
 
-// Garde les chiffres et le « + » : « +237 6 99 » et « +237699 » donnent le même numéro
-internal fun normalizePhone(phone: String) = phone.trim().filter { it.isDigit() || it == '+' }
+// Numéro valide : chiffres, « + » au début, espaces, tirets, points, parenthèses ; 8 à 15 chiffres (norme E.164) ; indicatif facultatif
+internal fun isValidPhone(phone: String): Boolean {
+    val text = phone.trim()
+    if (text.isEmpty() || !text.all { it in '0'..'9' || it.isWhitespace() || it in "+-.()" }) return false
+    if (text.count { it == '+' } > 1 || (text.contains('+') && !text.trimStart('(').trimStart().startsWith('+'))) return false
+    val tel = normalizePhone(text)
+    val digits = tel.removePrefix("+")
+    if (digits.length !in 8..15 || (tel.startsWith("+") && digits.startsWith("0"))) return false
+    // Refuse les suites évidentes : un seul chiffre répété (« 11111111 ») ou des chiffres qui se suivent (« 12345678 »)
+    val steps = digits.zipWithNext { a, b -> b - a }.toSet()
+    return steps != setOf(0) && steps != setOf(1) && steps != setOf(-1)
+}
+
+// Une seule écriture par numéro : ses chiffres, avec « + » devant l'indicatif (« 00 » devient « + »)
+internal fun normalizePhone(phone: String): String {
+    val digits = phone.filter { it in '0'..'9' }
+    val international = phone.firstOrNull { it == '+' || it in '0'..'9' } == '+'
+    return when {
+        digits.isEmpty() -> ""
+        international -> "+$digits"
+        digits.startsWith("00") -> "+" + digits.drop(2)
+        else -> digits
+    }
+}
+
+// Écritures déjà enregistrées d'un même numéro : avec ou sans indicatif (1 à 3 chiffres), avec ou sans 0 au début
+internal fun phoneVariants(tel: String): PhoneVariants {
+    if (tel.startsWith("+")) {
+        val national = (1..3).map { tel.drop(1 + it) }.filter { it.length >= MIN_NATIONAL_DIGITS }
+        return PhoneVariants(setOf(tel) + national + national.map { "0$it" }, emptySet())
+    }
+    val national = tel.trimStart('0')
+    if (national.length < MIN_NATIONAL_DIGITS) return PhoneVariants(setOfNotNull(tel.ifEmpty { null }), emptySet())
+    return PhoneVariants(setOf(tel, national, "0$national"), (1..3).map { "+" + "_".repeat(it) + national }.toSet())
+}
+
+// Valeurs exactes (eq) et motifs (like : chaque « _ » remplace un chiffre de l'indicatif)
+internal data class PhoneVariants(val exact: Set<String>, val patterns: Set<String>)
+
+private const val MIN_NATIONAL_DIGITS = 8   // comme l'écran d'inscription de Foundation (8 chiffres au moins)
 
 // État du compte, lu dans User.status
 val User.accountStatus: User.Status get() = User.Status.fromText(status_)

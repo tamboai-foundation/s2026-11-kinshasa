@@ -40,6 +40,14 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
   final Map<int, SocialUser> _known = {};
   List<int> _order = const [];
 
+  // Utilisateurs lus un par un (absents des 100 premiers, ou supprimés) et ceux déjà demandés
+  final Map<int, SocialUser> _others = {};
+  final Set<int> _asked = {};
+
+  // Recherche faite par le téléphone quand l'annuaire chargé est plein
+  String? _searchQuery;
+  List<SocialUser>? _searchResults;
+
   /// Libellés des auteurs sans profil public (comptes supprimés) : le natif
   /// fournit le nom affichable, « Compte supprimé » pour un compte effacé.
   final Map<int, String> _labels = {};
@@ -50,6 +58,7 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
   bool _started = false;
   bool _loading = false;
   bool _dirty = false;
+  int _saving = 0;
 
   /// Dernière erreur du canal, pour le diagnostic (`null` si tout va bien).
   String? lastError;
@@ -73,20 +82,31 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
     }
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return all;
-    return all
+    final found = all
         .where(
           (u) =>
               u.name.toLowerCase().contains(q) ||
               u.bio.toLowerCase().contains(q),
         )
         .toList();
+    // Au-delà des 100 comptes chargés, la recherche du téléphone ajoute ceux qui manquent
+    if (_order.length >= _directoryLimit) {
+      if (q != _searchQuery) unawaited(_search(q));
+      for (final user in _searchResults ?? const <SocialUser>[]) {
+        if (!found.any((u) => u.id == user.id)) found.add(user);
+      }
+    }
+    return found;
   }
 
   @override
   SocialUser? user(int id) {
     _ensureLoaded();
     if (id == me.id) return me;
-    return _known[id];
+    final known = _known[id] ?? _others[id];
+    // Un auteur absent de l'annuaire (compte supprimé, ou au-delà des 100) est lu à part
+    if (known == null && id > 0 && _asked.add(id)) unawaited(_loadUser(id));
+    return known;
   }
 
   /// Le nom vient de l'annuaire ; pour un auteur absent (compte supprimé) il
@@ -104,6 +124,12 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
   @override
   void updateMyProfile({String? name, String? bio}) {
     final current = me;
+    // Un invité n'a pas de profil : rien ne change à l'écran
+    if (current.id <= 0) {
+      _fail('updateProfile', 'Connectez-vous pour modifier votre profil.');
+      return;
+    }
+    final previous = _me;
     final updated = SocialUser(
       id: current.id,
       name: name?.trim().isNotEmpty == true ? name!.trim() : current.name,
@@ -113,7 +139,7 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
     _me = updated;
     _known[updated.id] = updated;
     _notify();
-    unawaited(_updateProfile(updated, name, bio));
+    unawaited(_updateProfile(previous, updated));
   }
 
   @override
@@ -140,6 +166,7 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
     _me = null;
     _known.clear();
     _order = const [];
+    _clearExtras();
     _started = false;
     _ensureLoaded();
   }
@@ -175,8 +202,11 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
         }),
       ]);
 
+      // Pendant un enregistrement, on garde le profil affiché : la réponse de l'enregistrement le remplacera
       final meRaw = results[0];
-      if (meRaw is Map) _me = _user(Map<String, dynamic>.from(meRaw));
+      if (_saving == 0) {
+        _me = meRaw is Map ? _user(Map<String, dynamic>.from(meRaw)) : null;
+      }
 
       final listRaw = results[1] as List<dynamic>?;
       final users = (listRaw ?? const [])
@@ -186,6 +216,7 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
         ..clear()
         ..addEntries(users.map((u) => MapEntry(u.id, u)));
       _order = users.map((u) => u.id).toList();
+      _clearExtras();
       _notify();
     } catch (e) {
       _fail('refresh', e);
@@ -236,26 +267,69 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
     }
   }
 
-  Future<void> _updateProfile(SocialUser optimistic, String? name, String? bio) async {
+  Future<void> _loadUser(int id) async {
     try {
-      final raw = await _methods.invokeMethod<dynamic>('updateProfile', {
-        'name': name ?? optimistic.name,
-        'bio': bio ?? optimistic.bio,
-      });
+      final raw = await _methods.invokeMethod<dynamic>('user', {'userId': id});
       if (raw is Map) {
-        final saved = _user(Map<String, dynamic>.from(raw));
-        _me = saved;
-        _known[saved.id] = saved;
+        _others[id] = _user(Map<String, dynamic>.from(raw));
         _notify();
       }
     } catch (e) {
+      _fail('user', e);
+    }
+  }
+
+  Future<void> _search(String query) async {
+    _searchQuery = query;
+    _searchResults = null;
+    try {
+      final raw = await _methods.invokeMethod<List<dynamic>>('list', {
+        'query': query,
+        'limit': _directoryLimit,
+      });
+      if (query != _searchQuery) return;
+      _searchResults = (raw ?? const [])
+          .map((e) => _user(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _notify();
+    } catch (e) {
+      _fail('search', e);
+    }
+  }
+
+  // On envoie les valeurs gardées à l'écran : un nom vide garde l'ancien nom, comme le mock de Foundation
+  Future<void> _updateProfile(SocialUser? previous, SocialUser updated) async {
+    _saving++;
+    try {
+      final raw = await _methods.invokeMethod<dynamic>('updateProfile', {
+        'name': updated.name,
+        'bio': updated.bio,
+      });
+      if (raw is! Map) {
+        throw PlatformException(code: 'USERS_ERROR', message: 'Profil non enregistré.');
+      }
+      final saved = _user(Map<String, dynamic>.from(raw));
+      _saving--;
+      _me = saved;
+      _known[saved.id] = saved;
+      _notify();
+    } catch (e) {
+      // Refusé : on remet le profil d'avant, puis on relit celui du téléphone
+      _saving--;
+      _me = previous;
       _fail('updateProfile', e);
-      _me = null;
       unawaited(_refresh());
     }
   }
 
   // ─── Outils ──────────────────────────────────────────────────────────────
+
+  void _clearExtras() {
+    _others.clear();
+    _asked.clear();
+    _searchQuery = null;
+    _searchResults = null;
+  }
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -269,10 +343,11 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
     _notify();
   }
 
+  // La date arrive en heure universelle (« Z ») : on l'affiche à l'heure du téléphone
   SocialUser _user(Map<String, dynamic> map) => SocialUser(
     id: (map['id'] as num?)?.toInt() ?? 0,
     name: map['name'] as String? ?? '',
     bio: map['bio'] as String? ?? '',
-    joinedAt: DateTime.tryParse(map['joinedAt'] as String? ?? ''),
+    joinedAt: DateTime.tryParse(map['joinedAt'] as String? ?? '')?.toLocal(),
   );
 }
