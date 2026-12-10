@@ -24,7 +24,7 @@ import android.app.Application
  */
 object NGomaTm {
     /** Increment to restart every device from an empty database. */
-    const val DB_VERSION = 8
+    const val DB_VERSION = 9
 
     private var started = false
 

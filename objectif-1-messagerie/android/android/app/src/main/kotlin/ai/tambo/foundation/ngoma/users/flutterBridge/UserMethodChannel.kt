@@ -86,6 +86,8 @@ object UserMethodChannel {
             when (UserController.updateProfile(name = name, phone = fields["phone"] as? String)) {
                 ActionResult.Success -> session()
                 ActionResult.NotSignedIn -> Reply.Error(AUTH_REQUIRED, "Connectez-vous pour modifier votre profil.")
+                ActionResult.InvalidPhone -> Reply.Error(VALIDATION_FAILED, "Entrez un numéro valide.")
+                ActionResult.PhoneAlreadyUsed -> Reply.Error("PHONE_ALREADY_USED", "Ce numéro est déjà utilisé par un autre compte.")
                 else -> Reply.Error(VALIDATION_FAILED, "Entrez votre nom.")
             }
         }

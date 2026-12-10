@@ -17,23 +17,42 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  late final UsersBridge _users;
   late final TextEditingController _name;
   late final TextEditingController _bio;
+  // Profil enregistré montré dans les champs : un champ le suit tant que l'utilisateur n'y a pas touché
+  String _shownName = '';
+  String _shownBio = '';
   bool _saved = false;
 
   @override
   void initState() {
     super.initState();
-    final me = ref.read(usersBridgeProvider).me;
+    _users = ref.read(usersBridgeProvider);
+    final me = _users.me;
     _name = TextEditingController(text: me.name);
     _bio = TextEditingController(text: me.bio);
+    _shownName = me.name;
+    _shownBio = me.bio;
+    _users.addListener(_onProfileChanged);
   }
 
   @override
   void dispose() {
+    _users.removeListener(_onProfileChanged);
     _name.dispose();
     _bio.dispose();
     super.dispose();
+  }
+
+  // Le profil arrive du téléphone après l'ouverture de l'écran : on le met dans les champs non modifiés
+  void _onProfileChanged() {
+    if (!mounted) return;
+    final me = _users.me;
+    if (_name.text == _shownName && _name.text != me.name) _name.text = me.name;
+    if (_bio.text == _shownBio && _bio.text != me.bio) _bio.text = me.bio;
+    _shownName = me.name;
+    _shownBio = me.bio;
   }
 
   Future<void> _logout() async {
