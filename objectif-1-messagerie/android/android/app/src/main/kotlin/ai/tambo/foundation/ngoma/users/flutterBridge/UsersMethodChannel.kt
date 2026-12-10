@@ -82,6 +82,20 @@ object UsersMethodChannel {
                 if (id == null) null else UserController.publicProfile(id)?.let { dto(it) }
             }
 
+            // Libellés d'auteurs : un compte supprimé n'a plus de profil public,
+            // mais son nom reste affichable (« Compte supprimé »), comme dans
+            // la messagerie.
+            "names" -> data(call, result) {
+                val ids = call.argument<List<Any?>>("userIds") ?: emptyList()
+                val labels = mutableMapOf<Long, String>()
+                for (raw in ids) {
+                    val id = (raw as? Number)?.toLong() ?: continue
+                    val name = ProfileDirectoryController.displayName(id) ?: continue
+                    labels[id] = name
+                }
+                labels
+            }
+
             "updateProfile" -> data(call, result) {
                 when (UserController.updateProfile(name = call.argString("name") ?: "", bio = call.argString("bio"))) {
                     ActionResult.Success -> UserController.me()?.let { dto(it) }

@@ -48,6 +48,13 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
   String? _searchQuery;
   List<SocialUser>? _searchResults;
 
+  /// Libellés des auteurs sans profil public (comptes supprimés) : le natif
+  /// fournit le nom affichable, « Compte supprimé » pour un compte effacé.
+  final Map<int, String> _labels = {};
+  final Set<int> _labelsAsked = {};
+  final Set<int> _labelsPending = {};
+  bool _labelsLoading = false;
+
   bool _started = false;
   bool _loading = false;
   bool _dirty = false;
@@ -100,6 +107,16 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
     // Un auteur absent de l'annuaire (compte supprimé, ou au-delà des 100) est lu à part
     if (known == null && id > 0 && _asked.add(id)) unawaited(_loadUser(id));
     return known;
+  }
+
+  /// Le nom vient de l'annuaire ; pour un auteur absent (compte supprimé) il
+  /// est demandé au natif, sinon l'écran garde son libellé par défaut.
+  @override
+  String displayName(int id) {
+    final known = user(id);
+    if (known != null) return known.name;
+    _askLabel(id);
+    return _labels[id] ?? 'Utilisateur';
   }
 
   // ─── Écriture ────────────────────────────────────────────────────────────
@@ -209,6 +226,44 @@ class UsersBridgeNative extends ChangeNotifier implements UsersBridge {
     if (_dirty) {
       _dirty = false;
       unawaited(_refresh());
+    }
+  }
+
+  /// Demande les libellés manquants par lots : un seul aller-retour, même
+  /// quand l'écran affiche plusieurs auteurs.
+  void _askLabel(int id) {
+    if (_labels.containsKey(id) || _labelsAsked.contains(id)) return;
+    _labelsAsked.add(id);
+    _labelsPending.add(id);
+    if (_labelsLoading) return;
+    _labelsLoading = true;
+    unawaited(_loadLabels());
+  }
+
+  Future<void> _loadLabels() async {
+    try {
+      while (_labelsPending.isNotEmpty) {
+        final ids = _labelsPending.toList();
+        _labelsPending.clear();
+        final raw = await _methods.invokeMethod<Map<dynamic, dynamic>>('names', {
+          'userIds': ids,
+        });
+        if (raw == null) continue;
+        var changed = false;
+        raw.forEach((key, value) {
+          final id = key is int ? key : int.tryParse('$key');
+          if (id == null || value is! String) return;
+          _labels[id] = value;
+          changed = true;
+        });
+        if (changed) _notify();
+      }
+    } catch (e) {
+      // Réessai possible au prochain affichage.
+      _labelsAsked.removeAll(_labelsPending);
+      _fail('names', e);
+    } finally {
+      _labelsLoading = false;
     }
   }
 

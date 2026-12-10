@@ -8,6 +8,12 @@ import 'users_bridge_native.dart';
 
 export 'social_models.dart';
 
+/// Limites d'écriture, alignées sur `SocialController` côté natif : une légende
+/// de plus de 2200 caractères ou un commentaire de plus de 1000 caractères est
+/// refusé. L'interface prévient avant l'enregistrement.
+const int maxCaptionLength = 2200;
+const int maxCommentLength = 1000;
+
 /// Interface UI <-> TModeler : gestion des utilisateurs (M1 SI, module 1).
 /// Lectures synchrones + `Listenable` : l'écran se reconstruit quand les données changent.
 /// Remplacer le mock par une implémentation qui s'appuie sur vos modèles TModeler.
@@ -18,6 +24,10 @@ abstract class UsersBridge implements Listenable {
   /// Tous les utilisateurs (moi en premier), filtrés par la recherche (nom ou description).
   List<SocialUser> users([String query = '']);
   SocialUser? user(int id);
+
+  /// Nom affichable d'un auteur. Un compte supprimé n'a plus de profil public :
+  /// il s'affiche « Compte supprimé », comme dans la messagerie.
+  String displayName(int id) => user(id)?.name ?? 'Utilisateur';
   void updateMyProfile({String? name, String? bio});
   Future<void> deleteAccount();
 }
