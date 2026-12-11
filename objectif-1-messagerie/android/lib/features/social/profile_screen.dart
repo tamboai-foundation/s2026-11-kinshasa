@@ -117,9 +117,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   controller: _name,
                   decoration: const InputDecoration(labelText: 'Nom'),
                   onTapOutside: (_) => FocusScope.of(context).unfocus(),
-                  onChanged: (_) {
-                    if (_saved) setState(() => _saved = false);
-                  },
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -128,9 +125,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   maxLines: 4,
                   decoration: const InputDecoration(labelText: 'Description'),
                   onTapOutside: (_) => FocusScope.of(context).unfocus(),
-                  onChanged: (_) {
-                    if (_saved) setState(() => _saved = false);
-                  },
                 ),
                 const SizedBox(height: 12),
                 FilledButton(

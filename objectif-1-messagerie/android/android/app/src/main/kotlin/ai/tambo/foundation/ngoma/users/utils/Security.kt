@@ -29,12 +29,7 @@ internal fun now() =
  */
 internal fun normalizeEmail(mail: String) = mail.trim().lowercase()
 
-/**
- * Vérifie si une chaîne représente un numéro de téléphone valide au format E.164.
- *
- * Exige 8 à 15 chiffres, autorise les séparateurs usuels (+, -, ., spaces, parenthèses)
- * et rejette les séquences évidentes (ex: 11111111, 12345678).
- */
+// Numéro valide : chiffres, « + » au début, espaces, tirets, points, parenthèses ; 8 à 15 chiffres (norme E.164) ; indicatif facultatif
 internal fun isValidPhone(phone: String): Boolean {
     val text = phone.trim()
     if (text.isEmpty() || !text.all { it in '0'..'9' || it.isWhitespace() || it in "+-.()" }) return false
