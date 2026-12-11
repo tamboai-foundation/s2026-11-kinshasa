@@ -175,7 +175,7 @@ object AuthSession {
 
     /** Supprime la session locale active. */
     context(_: TmsScope)
-    fun signOut() { Session.tms.all().forEach { it.delete() } }
+    fun signOut() { Session.tms.all().forEach { Session.tms.delete(it) } }
 
     /** Retrouve les identifiants d'accès d'un [User]. */
     context(_: TmsScope)

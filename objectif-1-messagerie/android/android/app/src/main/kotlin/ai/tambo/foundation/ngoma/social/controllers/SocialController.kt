@@ -211,7 +211,7 @@ object SocialController {
             .firstOrNull()
 
         if (existing != null) {
-            existing.delete()
+            PostLike.tms.delete(existing)
         } else {
             PostLike().apply {
                 post_ = post
@@ -361,7 +361,7 @@ object SocialController {
             .firstOrNull()
 
         if (existing != null) {
-            existing.delete()
+            CommentLike.tms.delete(existing)
         } else {
             CommentLike().apply {
                 comment_ = comment
@@ -437,7 +437,7 @@ object SocialController {
             .filter(l.post eq post)
             .build()
             .toList()
-        for (like in likes) like.delete()
+        for (like in likes) PostLike.tms.delete(like)
     }
 
     context(_: TmsScope)
@@ -453,7 +453,7 @@ object SocialController {
             .filter(l.comment into comments)
             .build()
             .toList()
-        for (like in likes) like.delete()
+        for (like in likes) CommentLike.tms.delete(like)
     }
 
     context(_: TmsScope)
