@@ -297,11 +297,11 @@ object MessagingController {
         Message.tms.save(message)
 
         conversation.lastMessageAt_ = now
-        conversation.update()
+        Conversation.tms.update(conversation)
         // Mon propre message ne compte pas comme non lu pour moi.
         participationOf(conversation, me)?.let {
             it.lastReadMessage_ = message
-            it.update()
+            Participant.tms.update(it)
         }
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
@@ -317,7 +317,7 @@ object MessagingController {
         val message = myEditableMessage(conversation, messageId, me)
         message.content_ = validText(text)
         message.editedAt_ = now()
-        message.update()
+        Message.tms.update(message)
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
         return messageDto(message, me)
@@ -333,7 +333,7 @@ object MessagingController {
         val message = myEditableMessage(conversation, messageId, me)
         message.deletedAt_ = now()
         message.content_ = ""
-        message.update()
+        Message.tms.update(message)
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
         MessagingSignals.emit(MessagingSignals.UNREAD)
@@ -347,7 +347,7 @@ object MessagingController {
         val participation = participationOf(conversation, me) ?: return
         val last = lastMessage(conversation) ?: return
         participation.lastReadMessage_ = last
-        participation.update()
+        Participant.tms.update(participation)
         MessagingSignals.emit(MessagingSignals.UNREAD)
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
     }

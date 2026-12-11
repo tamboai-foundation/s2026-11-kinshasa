@@ -149,7 +149,7 @@ object SocialController {
 
         post.caption_ = text
         post.updatedAt_ = now()
-        post.update()
+        Post.tms.update(post)
 
         SocialSignals.emit(SocialSignals.post(postId))
         SocialSignals.emit(SocialSignals.FEED)
@@ -172,7 +172,7 @@ object SocialController {
         val now = now()
         post.deletedAt_ = now
         post.caption_ = ""
-        post.update()
+        Post.tms.update(post)
 
         val c = Comment.tms.lambda
         val comments = Comment.tms.with(c).lazy()
@@ -182,7 +182,7 @@ object SocialController {
         for (comment in comments) {
             comment.deletedAt_ = now
             comment.text_ = ""
-            comment.update()
+            Comment.tms.update(comment)
         }
         // Une seule requête pour les likes de tous les commentaires, au lieu
         // d'une requête par commentaire.
@@ -309,7 +309,7 @@ object SocialController {
 
         comment.text_ = validComment(text)
         comment.updatedAt_ = now()
-        comment.update()
+        Comment.tms.update(comment)
 
         val postId = postIdOf(comment)
         SocialSignals.emit(SocialSignals.comments(postId))
@@ -333,7 +333,7 @@ object SocialController {
 
         comment.deletedAt_ = now()
         comment.text_ = ""
-        comment.update()
+        Comment.tms.update(comment)
         deleteCommentLikes(comment)
 
         val postId = postIdOf(comment)

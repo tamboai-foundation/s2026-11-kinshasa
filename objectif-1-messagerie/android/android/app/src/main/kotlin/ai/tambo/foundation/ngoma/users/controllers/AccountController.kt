@@ -10,6 +10,7 @@ import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.eq
 import ai.tambo.tmodeler.ms.ext.filter
 import ai.tambo.tmodeler.ms.ext.lazy
+import ai.tambo.tmodeler.ms.ext.update
 import ai.tambo.tmodeler.scheduler.TmsScope
 
 /**
@@ -35,10 +36,10 @@ object AccountController {
         if (newPassword.length < AuthController.MIN_PASSWORD_LENGTH) return ActionResult.InvalidInput
 
         login.passwordHash_ = PasswordHasher.hash(newPassword)
-        login.update()
+        Credential.tms.update(login)
 
         user.updatedAt_ = now()
-        user.update()
+        User.tms.update(user)
         return ActionResult.Success
     }
 
@@ -68,10 +69,10 @@ object AccountController {
         }
 
         login.email_ = mail
-        login.update()
+        Credential.tms.update(login)
 
         user.updatedAt_ = now()
-        user.update()
+        User.tms.update(user)
         return ActionResult.Success
     }
 
@@ -88,7 +89,7 @@ object AccountController {
         if (!user.changeStatus(User.Status.DELETED)) return ActionResult.InvalidInput
 
         user.phone_ = ""
-        user.update()
+        User.tms.update(user)
 
         AuthSession.loginOf(user)?.delete()
         AuthSession.signOut()

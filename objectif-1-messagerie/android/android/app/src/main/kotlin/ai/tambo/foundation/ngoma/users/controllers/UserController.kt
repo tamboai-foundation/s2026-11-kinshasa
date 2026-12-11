@@ -9,6 +9,7 @@ import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.foundation.ngoma.users.utils.phoneVariants
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.update
 import ai.tambo.tmodeler.scheduler.TmsScope
 
 /**
@@ -95,7 +96,7 @@ object UserController {
         if (tel != null) user.phone_ = tel
 
         user.updatedAt_ = now()
-        user.update()
+        User.tms.update(user)
         UsersSignals.emit(UsersSignals.profile(user._id_))
         return ActionResult.Success
     }
