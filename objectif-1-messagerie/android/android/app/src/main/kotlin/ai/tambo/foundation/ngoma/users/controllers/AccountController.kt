@@ -8,6 +8,7 @@ import ai.tambo.foundation.ngoma.users.utils.changeStatus
 import ai.tambo.foundation.ngoma.users.utils.normalizeEmail
 import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.eq
+import ai.tambo.tmodeler.ms.ext.delete
 import ai.tambo.tmodeler.ms.ext.filter
 import ai.tambo.tmodeler.ms.ext.lazy
 import ai.tambo.tmodeler.ms.ext.update
@@ -91,7 +92,7 @@ object AccountController {
         user.phone_ = ""
         User.tms.update(user)
 
-        AuthSession.loginOf(user)?.delete()
+        AuthSession.loginOf(user)?.let { Credential.tms.delete(it) }
         AuthSession.signOut()
         return ActionResult.Success
     }
