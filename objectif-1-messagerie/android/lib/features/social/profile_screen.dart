@@ -86,50 +86,65 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final videos = ref.watch(videoBridgeProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Profil')),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([users, videos]),
-        builder: (context, _) {
-          final me = users.me;
-          final mine = videos.userPosts(me.id);
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Row(
-                children: [
-                  SocialAvatar(name: me.name, size: 72),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(me.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                        Text('${mine.length} vidéo${mine.length > 1 ? 's' : ''} publiée${mine.length > 1 ? 's' : ''}'),
-                      ],
+      body: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        behavior: HitTestBehavior.translucent,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([users, videos]),
+          builder: (context, _) {
+            final me = users.me;
+            final mine = videos.userPosts(me.id);
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Row(
+                  children: [
+                    SocialAvatar(name: me.name, size: 72),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(me.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                          Text('${mine.length} vidéo${mine.length > 1 ? 's' : ''} publiée${mine.length > 1 ? 's' : ''}'),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nom')),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _bio,
-                minLines: 3,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: NgomaColors.brand,
-                  minimumSize: const Size.fromHeight(48),
+                  ],
                 ),
-                onPressed: () {
-                  users.updateMyProfile(name: _name.text, bio: _bio.text);
-                  setState(() => _saved = true);
-                },
-                child: Text(_saved ? 'Enregistré ✓' : 'Enregistrer'),
-              ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'Nom'),
+                  onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                  onChanged: (_) {
+                    if (_saved) setState(() => _saved = false);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _bio,
+                  minLines: 3,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                  onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                  onChanged: (_) {
+                    if (_saved) setState(() => _saved = false);
+                  },
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: NgomaColors.brand,
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
+                    users.updateMyProfile(name: _name.text, bio: _bio.text);
+                    setState(() => _saved = true);
+                  },
+                  child: Text(_saved ? 'Enregistré ✓' : 'Enregistrer'),
+                ),
               const SizedBox(height: 24),
               const Text('Mes vidéos', style: TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
@@ -164,6 +179,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           );
         },
       ),
-    );
+    ),
+  );
   }
 }
