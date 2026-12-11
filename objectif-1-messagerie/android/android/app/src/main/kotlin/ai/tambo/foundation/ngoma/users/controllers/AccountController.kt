@@ -12,20 +12,46 @@ import ai.tambo.tmodeler.ms.ext.filter
 import ai.tambo.tmodeler.ms.ext.lazy
 import ai.tambo.tmodeler.scheduler.TmsScope
 
+/**
+ * Contrôleur de gestion de compte pour les utilisateurs connectés.
+ * Permet la modification du mot de passe, du courriel et la suppression de compte.
+ */
 object AccountController {
 
+    /**
+     * Modifie le mot de passe de l'utilisateur actuellement connecté.
+     *
+     * @param oldPassword Ancien mot de passe pour confirmation.
+     * @param newPassword Nouveau mot de passe souhaité.
+     * @return [ActionResult.Success] si mis à jour, [ActionResult.NotSignedIn] si non connecté,
+     *         [ActionResult.WrongPassword] si l'ancien mot de passe ne correspond pas,
+     *         ou [ActionResult.InvalidInput] si le nouveau mot de passe est trop court.
+     */
     context(_: TmsScope)
     fun changePassword(oldPassword: String, newPassword: String): ActionResult {
         val user  = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
         val login = AuthSession.loginOf(user) ?: return ActionResult.NotSignedIn
         if (!PasswordHasher.verify(oldPassword, login.passwordHash_)) return ActionResult.WrongPassword
         if (newPassword.length < AuthController.MIN_PASSWORD_LENGTH) return ActionResult.InvalidInput
+
         login.passwordHash_ = PasswordHasher.hash(newPassword)
         login.update()
-        user.updatedAt_ = now(); user.update()
+
+        user.updatedAt_ = now()
+        user.update()
         return ActionResult.Success
     }
 
+    /**
+     * Modifie l'adresse email rattachée au compte après vérification du mot de passe.
+     *
+     * @param newEmail Nouvelle adresse email souhaitée.
+     * @param password Mot de passe actuel pour sécuriser l'opération.
+     * @return [ActionResult.Success] si mis à jour, [ActionResult.NotSignedIn] si non connecté,
+     *         [ActionResult.WrongPassword] si mot de passe erroné,
+     *         [ActionResult.InvalidInput] si le format email est invalide,
+     *         ou [ActionResult.EmailAlreadyUsed] si cet email appartient à un autre compte.
+     */
     context(_: TmsScope)
     fun changeEmail(newEmail: String, password: String): ActionResult {
         val user  = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
@@ -37,23 +63,34 @@ object AccountController {
         if (mail == login.email_) return ActionResult.Success
 
         val l = Credential.tms.lambda
-        if (Credential.tms.with(l).lazy().filter(l.email eq mail).build().isNotEmpty())
+        if (Credential.tms.with(l).lazy().filter(l.email eq mail).build().isNotEmpty()) {
             return ActionResult.EmailAlreadyUsed
+        }
 
         login.email_ = mail
         login.update()
-        user.updatedAt_ = now(); user.update()
+
+        user.updatedAt_ = now()
+        user.update()
         return ActionResult.Success
     }
 
-    // Supprimer le compte : la ligne User reste (ses messages gardent leur auteur), l'email et le téléphone sont libérés
+    /**
+     * Supprime le compte de l'utilisateur connecté.
+     * Marque l'utilisateur comme supprimé, libère son téléphone et détruit ses identifiants
+     * tout en conservant l'enregistrement [User] pour l'intégrité de l'historique des messages.
+     *
+     * @return [ActionResult.Success] si supprimé avec succès, sinon [ActionResult.NotSignedIn] / [ActionResult.InvalidInput].
+     */
     context(_: TmsScope)
     fun deleteAccount(): ActionResult {
         val user = AuthSession.currentUser() ?: return ActionResult.NotSignedIn
         if (!user.changeStatus(User.Status.DELETED)) return ActionResult.InvalidInput
-        user.phone_ = ""   // le numéro peut resservir pour une nouvelle inscription
+
+        user.phone_ = ""
         user.update()
-        AuthSession.loginOf(user)?.delete()   // l'email se libère et le mot de passe est effacé
+
+        AuthSession.loginOf(user)?.delete()
         AuthSession.signOut()
         return ActionResult.Success
     }

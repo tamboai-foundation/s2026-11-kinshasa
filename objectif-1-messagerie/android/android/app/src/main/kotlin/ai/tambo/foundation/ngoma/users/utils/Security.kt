@@ -17,14 +17,23 @@ import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-
-// date et heure actuelles
+/**
+ * Retourne la date et l'heure actuelles au format UTC.
+ */
 internal fun now() =
     Clock.System.now().toLocalDateTime(TimeZone.UTC)
 
+/**
+ * Normalise une adresse email en minuscules et sans espaces superflus.
+ */
 internal fun normalizeEmail(mail: String) = mail.trim().lowercase()
 
-// Numéro valide : chiffres, « + » au début, espaces, tirets, points, parenthèses ; 8 à 15 chiffres (norme E.164) ; indicatif facultatif
+/**
+ * Vérifie si une chaîne représente un numéro de téléphone valide au format E.164.
+ *
+ * Exige 8 à 15 chiffres, autorise les séparateurs usuels (+, -, ., spaces, parenthèses)
+ * et rejette les séquences évidentes (ex: 11111111, 12345678).
+ */
 internal fun isValidPhone(phone: String): Boolean {
     val text = phone.trim()
     if (text.isEmpty() || !text.all { it in '0'..'9' || it.isWhitespace() || it in "+-.()" }) return false
@@ -32,12 +41,14 @@ internal fun isValidPhone(phone: String): Boolean {
     val tel = normalizePhone(text)
     val digits = tel.removePrefix("+")
     if (digits.length !in 8..15 || (tel.startsWith("+") && digits.startsWith("0"))) return false
-    // Refuse les suites évidentes : un seul chiffre répété (« 11111111 ») ou des chiffres qui se suivent (« 12345678 »)
     val steps = digits.zipWithNext { a, b -> b - a }.toSet()
     return steps != setOf(0) && steps != setOf(1) && steps != setOf(-1)
 }
 
-// Une seule écriture par numéro : ses chiffres, avec « + » devant l'indicatif (« 00 » devient « + »)
+/**
+ * Normalise un numéro de téléphone pour une sauvegarde unique en base de données.
+ * Convertit "00" initial en "+" et ne conserve que les chiffres et le "+".
+ */
 internal fun normalizePhone(phone: String): String {
     val digits = phone.filter { it in '0'..'9' }
     val international = phone.firstOrNull { it == '+' || it in '0'..'9' } == '+'
@@ -49,7 +60,9 @@ internal fun normalizePhone(phone: String): String {
     }
 }
 
-// Écritures déjà enregistrées d'un même numéro : avec ou sans indicatif (1 à 3 chiffres), avec ou sans 0 au début
+/**
+ * Calcule l'ensemble des formes possibles d'un numéro de téléphone pour les requêtes de recherche/unicité.
+ */
 internal fun phoneVariants(tel: String): PhoneVariants {
     if (tel.startsWith("+")) {
         val national = (1..3).map { tel.drop(1 + it) }.filter { it.length >= MIN_NATIONAL_DIGITS }
@@ -60,19 +73,31 @@ internal fun phoneVariants(tel: String): PhoneVariants {
     return PhoneVariants(setOf(tel, national, "0$national"), (1..3).map { "+" + "_".repeat(it) + national }.toSet())
 }
 
-// Valeurs exactes (eq) et motifs (like : chaque « _ » remplace un chiffre de l'indicatif)
+/**
+ * Structure contenant les variantes exactes et les motifs SQL (like) pour la recherche d'un numéro de téléphone.
+ */
 internal data class PhoneVariants(val exact: Set<String>, val patterns: Set<String>)
 
-private const val MIN_NATIONAL_DIGITS = 8   // comme l'écran d'inscription de Foundation (8 chiffres au moins)
+private const val MIN_NATIONAL_DIGITS = 8
 
-// État du compte, lu dans User.status
+/** Propriété d'extension donnant le [User.Status] d'un [User]. */
 val User.accountStatus: User.Status get() = User.Status.fromText(status_)
 
+/** Indique si le compte est actif. */
 fun User.isActive(): Boolean = accountStatus == User.Status.ACTIVE
+
+/** Indique si le compte est bloqué. */
 fun User.isBlocked(): Boolean = accountStatus == User.Status.BLOCKED
+
+/** Indique si le compte a été supprimé. */
 fun User.isDeleted(): Boolean = accountStatus == User.Status.DELETED
 
-// Seul moyen de changer l'état : enregistre le compte et ajoute une ligne d'historique ; false si ce changement est interdit
+/**
+ * Modifie le statut d'un compte utilisateur en enregistrant l'historique dans [UserStatusChange].
+ *
+ * @param next Le nouveau statut souhaité.
+ * @return `true` si le statut a été modifié, `false` si le changement était interdit.
+ */
 context(_: TmsScope)
 fun User.changeStatus(next: User.Status): Boolean {
     if (!accountStatus.canChangeTo(next)) return false
@@ -89,12 +114,17 @@ fun User.changeStatus(next: User.Status): Boolean {
     return true
 }
 
+/**
+ * Utilitaire de hachage et de vérification des mots de passe sécurisés avec PBKDF2WithHmacSHA256.
+ */
 object PasswordHasher {
+    /** Hache un mot de passe avec un grain de sel aléatoire de 16 octets. */
     fun hash(password: String): String {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         return enc(salt) + ":" + enc(derive(password, salt))
     }
 
+    /** Vérifie la correspondance entre un mot de passe brut et le hachage stocké. */
     fun verify(password: String, stored: String): Boolean {
         val parts = stored.split(":")
         if (parts.size != 2) return false
@@ -109,15 +139,21 @@ object PasswordHasher {
     private fun dec(s: String) = Base64.decode(s, Base64.NO_WRAP)
 }
 
+/**
+ * Gestionnaire de la session utilisateur active sur le terminal.
+ */
 object AuthSession {
-    // La session de l'appareil (une seule ligne) ; la lire ne la crée pas.
+    /** Lecture de la session courante. */
     context(_: TmsScope)
     private fun currentSession(): Session? {
         val s = Session.tms.lambda
         return Session.tms.with(s).lazy().order(-s._id).sub(1, 0).build().toList().firstOrNull()
     }
 
-    // null = invité : personne n'est connecté, ou le compte n'est plus actif (sa session est alors fermée)
+    /**
+     * Retourne l'utilisateur actuellement connecté s'il est actif.
+     * Déconnecte automatiquement si le compte n'est plus actif.
+     */
     context(_: TmsScope)
     fun currentUser(): User? {
         val session = currentSession() ?: return null
@@ -128,6 +164,7 @@ object AuthSession {
         return null
     }
 
+    /** Enregistre un utilisateur comme étant connecté sur ce terminal. */
     context(_: TmsScope)
     fun signIn(user: User) {
         val session = currentSession() ?: Session()
@@ -135,10 +172,11 @@ object AuthSession {
         Session.tms.save(session)
     }
 
+    /** Supprime la session locale active. */
     context(_: TmsScope)
     fun signOut() { Session.tms.all().forEach { it.delete() } }
 
-    // Les identifiants (email, mot de passe) d'un utilisateur
+    /** Retrouve les identifiants d'accès d'un [User]. */
     context(_: TmsScope)
     fun loginOf(user: User): Credential? {
         val l = Credential.tms.lambda
