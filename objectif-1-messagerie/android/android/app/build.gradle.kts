@@ -60,6 +60,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.constraintlayout:constraintlayout:2.2.1")
+    // Orientation EXIF des photos HEIF converties en JPEG (module Social).
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
     // TModeler from Maven Central (local SQLite only: the UI uses mocks).
     implementation("co.tamboai:TModeler:1.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")

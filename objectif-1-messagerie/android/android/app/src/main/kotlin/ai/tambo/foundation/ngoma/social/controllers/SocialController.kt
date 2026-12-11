@@ -8,11 +8,17 @@ import ai.tambo.foundation.ngoma.social.models.Post
 import ai.tambo.foundation.ngoma.social.models.PostLike
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.utils.AuthSession
+import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.tmodeler.field.media.utils.TFile
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
 import ai.tambo.tmodeler.scheduler.TmsScope
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.os.Build
+import androidx.exifinterface.media.ExifInterface
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -53,6 +59,7 @@ object SocialController {
     private const val MAX_MEDIA_BYTES = 100L * 1024L * 1024L
 
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
+    private val HEIF_EXTENSIONS = setOf("heic", "heif")
     private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "m4v", "mkv", "webm", "avi", "3gp", "3g2")
 
     // ─── Fil d'actualité ────────────────────────────────────────────────────
@@ -201,6 +208,7 @@ object SocialController {
     fun toggleLike(postId: Long): Map<String, Any?> {
         val me = me()
         val post = livePost(postId)
+        ensureAuthorActive(post, "réaction")
         val l = PostLike.tms.lambda
         val existing = PostLike.tms.with(l).lazy()
             .filter((l.post eq post) and (l.user eq me))
@@ -270,6 +278,7 @@ object SocialController {
     fun addComment(postId: Long, text: String, parentId: Long?): Map<String, Any?> {
         val me = me()
         val post = livePost(postId)
+        ensureAuthorActive(post, "commentaire")
         val body = validComment(text)
 
         val parent = parentId?.let { id ->
@@ -350,6 +359,7 @@ object SocialController {
         if (comment.deletedAt.exists()) {
             throw SocialException(SocialException.ACTION_NOT_ALLOWED, "Commentaire supprimé")
         }
+        postOrNull(postIdOf(comment))?.let { ensureAuthorActive(it, "réaction") }
 
         val l = CommentLike.tms.lambda
         val existing = CommentLike.tms.with(l).lazy()
@@ -545,24 +555,85 @@ object SocialController {
             throw SocialException(SocialException.INVALID_MEDIA, "Impossible de créer le dossier média")
         }
 
-        val extension = ext.ifBlank { if (isVideo) "mp4" else "jpg" }
+        // Flutter ne décode pas le HEIF : une photo HEIC/HEIF est enregistrée en
+        // JPEG, sinon elle reste invisible dans le fil après publication.
+        val isHeif = !isVideo && (ext in HEIF_EXTENSIONS || mime == "image/heic" || mime == "image/heif")
+        val extension = when {
+            isHeif -> "jpg"
+            ext.isNotBlank() -> ext
+            isVideo -> "mp4"
+            else -> "jpg"
+        }
         // TFile(dir, name).path() renvoie "" tant que le fichier n'existe pas,
         // or copyTo() utilise dest.path() : on construit par chemin absolu.
-        val target = TFile(mediaDir.trimEnd('/') + "/" + UUID.randomUUID() + "." + extension)
-        if (!source.copyTo(target, true)) {
+        val targetPath = mediaDir.trimEnd('/') + "/" + UUID.randomUUID() + "." + extension
+        val target = TFile(targetPath)
+        if (isHeif) {
+            convertHeifToJpeg(pickedPath, targetPath)
+        } else if (!source.copyTo(target, true)) {
             throw SocialException(SocialException.INVALID_MEDIA, "Impossible de copier le média")
         }
 
         val media = Media().apply {
             file_ = target
             type_ = if (isVideo) Media.Type.VIDEO else Media.Type.IMAGE
-            mimeType_ = mime.ifBlank { if (isVideo) "video/*" else "image/*" }
-            sizeBytes_ = size
+            mimeType_ = when {
+                isHeif -> "image/jpeg"
+                else -> mime.ifBlank { if (isVideo) "video/*" else "image/*" }
+            }
+            sizeBytes_ = runCatching { target.length() }.getOrDefault(size)
             uploadedBy_ = me
             createdAt_ = now()
         }
         media.save()
         return media
+    }
+
+    /**
+     * Convertit une photo HEIF/HEIC en JPEG, orientation EXIF comprise.
+     *
+     * Le moteur d'images de Flutter ne décode pas le HEIF : sans conversion la
+     * photo publiée ne s'affiche pas. Le décodage HEIF natif existe depuis
+     * Android 9 (API 28).
+     */
+    private fun convertHeifToJpeg(sourcePath: String, targetPath: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            throw SocialException(
+                SocialException.INVALID_MEDIA,
+                "Photo HEIF non prise en charge sur cet appareil",
+            )
+        }
+        val bitmap = runCatching { BitmapFactory.decodeFile(sourcePath) }.getOrNull()
+            ?: throw SocialException(SocialException.INVALID_MEDIA, "Photo HEIF illisible")
+        val oriented = runCatching { applyOrientation(bitmap, sourcePath) }.getOrDefault(bitmap)
+        val written = runCatching {
+            java.io.File(targetPath).outputStream().use { out ->
+                oriented.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+        }.getOrDefault(false)
+        if (!written) {
+            throw SocialException(SocialException.INVALID_MEDIA, "Impossible de convertir la photo")
+        }
+    }
+
+    /** Applique la rotation EXIF : une conversion HEIF → JPEG la perdrait sinon. */
+    private fun applyOrientation(bitmap: Bitmap, path: String): Bitmap {
+        val orientation = runCatching {
+            ExifInterface(path).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
     /**
@@ -617,6 +688,21 @@ object SocialController {
             throw SocialException(SocialException.INVALID_INPUT, "Commentaire vide ou trop long")
         }
         return body
+    }
+
+    /**
+     * Une publication dont l'auteur a supprimé son compte reste visible, mais
+     * elle n'accepte plus de réaction ni de commentaire : personne ne peut
+     * écrire dans le fil d'un compte disparu.
+     */
+    private fun ensureAuthorActive(post: Post, action: String) {
+        val author = if (post.author.available()) post.author_ else null
+        if (author != null && author.isDeleted()) {
+            throw SocialException(
+                SocialException.ACTION_NOT_ALLOWED,
+                "Publication d'un compte supprimé : $action impossible",
+            )
+        }
     }
 
     /** Auteur d'une publication, 0 si la relation est absente (règle : la tolérer). */
