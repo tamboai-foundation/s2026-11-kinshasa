@@ -6,6 +6,7 @@ import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.models.UserStatusChange
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import android.util.Base64
 import kotlinx.datetime.Clock
@@ -83,7 +84,7 @@ fun User.changeStatus(next: User.Status): Boolean {
         it.user_      = this@changeStatus
         it.status_    = next.name
         it.changedAt_ = time
-        it.save()
+        UserStatusChange.tms.save(it)
     }
     return true
 }
@@ -131,7 +132,7 @@ object AuthSession {
     fun signIn(user: User) {
         val session = currentSession() ?: Session()
         session.currentUser_ = user
-        session.save()
+        Session.tms.save(session)
     }
 
     context(_: TmsScope)

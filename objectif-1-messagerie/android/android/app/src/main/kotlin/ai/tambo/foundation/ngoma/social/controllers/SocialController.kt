@@ -12,6 +12,7 @@ import ai.tambo.tmodeler.field.media.utils.TFile
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDateTime
@@ -123,7 +124,7 @@ object SocialController {
             createdAt_ = now()
         }
         if (media != null) post.media_ = media
-        post.save()
+        Post.tms.save(post)
 
         SocialSignals.emit(SocialSignals.FEED)
         SocialSignals.emit(SocialSignals.profile(localId(me)))
@@ -216,7 +217,7 @@ object SocialController {
                 post_ = post
                 user_ = me
                 createdAt_ = now()
-            }.save()
+            }.also { PostLike.tms.save(it) }
         }
 
         // Pas de signal FEED : la réponse renvoie déjà la publication à jour et
@@ -287,7 +288,7 @@ object SocialController {
             createdAt_ = now()
         }
         if (parent != null) comment.parent_ = parent
-        comment.save()
+        Comment.tms.save(comment)
 
         SocialSignals.emit(SocialSignals.comments(postId))
         SocialSignals.emit(SocialSignals.post(postId))
@@ -366,7 +367,7 @@ object SocialController {
                 comment_ = comment
                 user_ = me
                 createdAt_ = now()
-            }.save()
+            }.also { CommentLike.tms.save(it) }
         }
 
         val postId = postIdOf(comment)
@@ -561,7 +562,7 @@ object SocialController {
             uploadedBy_ = me
             createdAt_ = now()
         }
-        media.save()
+        Media.tms.save(media)
         return media
     }
 

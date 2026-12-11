@@ -11,6 +11,7 @@ import ai.tambo.foundation.ngoma.users.utils.normalizePhone
 import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import android.util.Patterns
 
@@ -49,7 +50,7 @@ object AuthController {
             it.name_     = name.trim()
             it.phone_    = tel
             it.joinedAt_ = now()
-            it.save()
+            User.tms.save(it)
         }
 
         // 3) création de ses identifiants
@@ -57,7 +58,7 @@ object AuthController {
             it.email_        = normalizeEmail(mail)
             it.passwordHash_ = PasswordHasher.hash(password)
             it.user_         = user
-            it.save()
+            Credential.tms.save(it)
         }
 
         return SignUpResult.Success(user._id_, mail)

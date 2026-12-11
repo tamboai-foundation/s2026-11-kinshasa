@@ -11,6 +11,7 @@ import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDateTime
@@ -173,13 +174,13 @@ object MessagingController {
             createdBy_ = me
             createdAt_ = now
         }
-        conversation.save()
+        Conversation.tms.save(conversation)
         for (user in listOf(me, recipient)) {
             Participant().apply {
                 conversation_ = conversation
                 user_ = user
                 joinedAt_ = now
-            }.save()
+            }.also { Participant.tms.save(it) }
         }
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
         return conversationDto(conversation, me)
@@ -293,7 +294,7 @@ object MessagingController {
             sentAt_ = now
             clientMessageId_ = clientMessageId ?: 0L
         }
-        message.save()
+        Message.tms.save(message)
 
         conversation.lastMessageAt_ = now
         conversation.update()
