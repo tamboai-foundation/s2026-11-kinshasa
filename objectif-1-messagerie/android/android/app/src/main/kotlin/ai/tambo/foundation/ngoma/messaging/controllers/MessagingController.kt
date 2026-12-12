@@ -11,6 +11,7 @@ import ai.tambo.foundation.ngoma.users.utils.isDeleted
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDateTime
@@ -173,13 +174,13 @@ object MessagingController {
             createdBy_ = me
             createdAt_ = now
         }
-        conversation.save()
+        Conversation.tms.save(conversation)
         for (user in listOf(me, recipient)) {
             Participant().apply {
                 conversation_ = conversation
                 user_ = user
                 joinedAt_ = now
-            }.save()
+            }.also { Participant.tms.save(it) }
         }
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
         return conversationDto(conversation, me)
@@ -293,14 +294,14 @@ object MessagingController {
             sentAt_ = now
             clientMessageId_ = clientMessageId ?: 0L
         }
-        message.save()
+        Message.tms.save(message)
 
         conversation.lastMessageAt_ = now
-        conversation.update()
+        Conversation.tms.update(conversation)
         // Mon propre message ne compte pas comme non lu pour moi.
         participationOf(conversation, me)?.let {
             it.lastReadMessage_ = message
-            it.update()
+            Participant.tms.update(it)
         }
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
@@ -316,7 +317,7 @@ object MessagingController {
         val message = myEditableMessage(conversation, messageId, me)
         message.content_ = validText(text)
         message.editedAt_ = now()
-        message.update()
+        Message.tms.update(message)
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
         return messageDto(message, me)
@@ -332,7 +333,7 @@ object MessagingController {
         val message = myEditableMessage(conversation, messageId, me)
         message.deletedAt_ = now()
         message.content_ = ""
-        message.update()
+        Message.tms.update(message)
         MessagingSignals.emit(MessagingSignals.messages(conversationId))
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
         MessagingSignals.emit(MessagingSignals.UNREAD)
@@ -346,7 +347,7 @@ object MessagingController {
         val participation = participationOf(conversation, me) ?: return
         val last = lastMessage(conversation) ?: return
         participation.lastReadMessage_ = last
-        participation.update()
+        Participant.tms.update(participation)
         MessagingSignals.emit(MessagingSignals.UNREAD)
         MessagingSignals.emit(MessagingSignals.CONVERSATIONS)
     }

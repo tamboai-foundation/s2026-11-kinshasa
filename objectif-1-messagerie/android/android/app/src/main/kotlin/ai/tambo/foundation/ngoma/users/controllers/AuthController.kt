@@ -11,14 +11,15 @@ import ai.tambo.foundation.ngoma.users.utils.normalizePhone
 import ai.tambo.foundation.ngoma.users.utils.now
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import android.util.Patterns
 
-
+// Contrôleur d'authentification
 object AuthController {
     const val MIN_PASSWORD_LENGTH = 8
 
-    // Étape 1 de l'inscription (requestOtp) : l'email est-il valide et libre ?
+    // Étape 1 de l'inscription : l'email est-il valide et libre ?
     context(_: TmsScope)
     fun checkNewEmail(mail: String): SignUpResult? {
         val email = normalizeEmail(mail)
@@ -49,7 +50,7 @@ object AuthController {
             it.name_     = name.trim()
             it.phone_    = tel
             it.joinedAt_ = now()
-            it.save()
+            User.tms.save(it)
         }
 
         // 3) création de ses identifiants
@@ -57,7 +58,7 @@ object AuthController {
             it.email_        = normalizeEmail(mail)
             it.passwordHash_ = PasswordHasher.hash(password)
             it.user_         = user
-            it.save()
+            Credential.tms.save(it)
         }
 
         return SignUpResult.Success(user._id_, mail)

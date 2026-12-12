@@ -13,6 +13,7 @@ import ai.tambo.tmodeler.field.media.utils.TFile
 import ai.tambo.tmodeler.field.operation.*
 import ai.tambo.tmodeler.model.TModel
 import ai.tambo.tmodeler.ms.ext.*
+import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -130,7 +131,7 @@ object SocialController {
             createdAt_ = now()
         }
         if (media != null) post.media_ = media
-        post.save()
+        Post.tms.save(post)
 
         SocialSignals.emit(SocialSignals.FEED)
         SocialSignals.emit(SocialSignals.profile(localId(me)))
@@ -155,7 +156,7 @@ object SocialController {
 
         post.caption_ = text
         post.updatedAt_ = now()
-        post.update()
+        Post.tms.update(post)
 
         SocialSignals.emit(SocialSignals.post(postId))
         SocialSignals.emit(SocialSignals.FEED)
@@ -178,7 +179,7 @@ object SocialController {
         val now = now()
         post.deletedAt_ = now
         post.caption_ = ""
-        post.update()
+        Post.tms.update(post)
 
         val c = Comment.tms.lambda
         val comments = Comment.tms.with(c).lazy()
@@ -188,7 +189,7 @@ object SocialController {
         for (comment in comments) {
             comment.deletedAt_ = now
             comment.text_ = ""
-            comment.update()
+            Comment.tms.update(comment)
         }
         // Une seule requête pour les likes de tous les commentaires, au lieu
         // d'une requête par commentaire.
@@ -218,13 +219,13 @@ object SocialController {
             .firstOrNull()
 
         if (existing != null) {
-            existing.delete()
+            PostLike.tms.delete(existing)
         } else {
             PostLike().apply {
                 post_ = post
                 user_ = me
                 createdAt_ = now()
-            }.save()
+            }.also { PostLike.tms.save(it) }
         }
 
         // Pas de signal FEED : la réponse renvoie déjà la publication à jour et
@@ -296,7 +297,7 @@ object SocialController {
             createdAt_ = now()
         }
         if (parent != null) comment.parent_ = parent
-        comment.save()
+        Comment.tms.save(comment)
 
         SocialSignals.emit(SocialSignals.comments(postId))
         SocialSignals.emit(SocialSignals.post(postId))
@@ -317,7 +318,7 @@ object SocialController {
 
         comment.text_ = validComment(text)
         comment.updatedAt_ = now()
-        comment.update()
+        Comment.tms.update(comment)
 
         val postId = postIdOf(comment)
         SocialSignals.emit(SocialSignals.comments(postId))
@@ -341,7 +342,7 @@ object SocialController {
 
         comment.deletedAt_ = now()
         comment.text_ = ""
-        comment.update()
+        Comment.tms.update(comment)
         deleteCommentLikes(comment)
 
         val postId = postIdOf(comment)
@@ -370,13 +371,13 @@ object SocialController {
             .firstOrNull()
 
         if (existing != null) {
-            existing.delete()
+            CommentLike.tms.delete(existing)
         } else {
             CommentLike().apply {
                 comment_ = comment
                 user_ = me
                 createdAt_ = now()
-            }.save()
+            }.also { CommentLike.tms.save(it) }
         }
 
         val postId = postIdOf(comment)
@@ -446,7 +447,7 @@ object SocialController {
             .filter(l.post eq post)
             .build()
             .toList()
-        for (like in likes) like.delete()
+        for (like in likes) PostLike.tms.delete(like)
     }
 
     context(_: TmsScope)
@@ -462,7 +463,7 @@ object SocialController {
             .filter(l.comment into comments)
             .build()
             .toList()
-        for (like in likes) like.delete()
+        for (like in likes) CommentLike.tms.delete(like)
     }
 
     context(_: TmsScope)
@@ -585,7 +586,7 @@ object SocialController {
             uploadedBy_ = me
             createdAt_ = now()
         }
-        media.save()
+        Media.tms.save(media)
         return media
     }
 
