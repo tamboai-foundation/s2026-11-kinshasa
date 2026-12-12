@@ -791,7 +791,10 @@ class _PublishScreenState extends ConsumerState<PublishScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final canPublish = _path != null || _caption.text.trim().isNotEmpty;
+    final caption = _caption.text.trim();
+    // Même limite que le natif (2200) : l'utilisateur la voit avant d'envoyer.
+    final tooLong = caption.length > maxCaptionLength;
+    final canPublish = !tooLong && (_path != null || caption.isNotEmpty);
     return Scaffold(
       appBar: AppBar(title: const Text('Publier')),
       body: ListView(
@@ -807,8 +810,17 @@ class _PublishScreenState extends ConsumerState<PublishScreen> {
             controller: _caption,
             minLines: 2,
             maxLines: 4,
+            maxLength: maxCaptionLength,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'Légende'),
+            decoration: InputDecoration(
+              labelText: 'Légende',
+              errorMaxLines: 2,
+              errorText: tooLong
+                  ? 'La légende ne doit pas dépasser $maxCaptionLength caractères '
+                        '(${caption.length} saisis).'
+                  : null,
+            ),
           ),
           const SizedBox(height: 18),
           FilledButton(
@@ -818,7 +830,7 @@ class _PublishScreenState extends ConsumerState<PublishScreen> {
             ),
             onPressed: canPublish
                 ? () {
-                    ref.read(videoBridgeProvider).publish(caption: _caption.text, mediaPath: _path);
+                    ref.read(videoBridgeProvider).publish(caption: caption, mediaPath: _path);
                     Navigator.of(context).pop(true);
                   }
                 : null,
