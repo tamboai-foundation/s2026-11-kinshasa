@@ -16,10 +16,8 @@ import ai.tambo.tmodeler.ms.ext.*
 import ai.tambo.tmodeler.ms.ext.save
 import ai.tambo.tmodeler.scheduler.TmsScope
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
+import android.graphics.ImageDecoder
 import android.os.Build
-import androidx.exifinterface.media.ExifInterface
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -58,6 +56,13 @@ object SocialController {
 
     /** 100 Mo : une vidéo de galerie dépasse souvent les 25 Mo d'origine. */
     private const val MAX_MEDIA_BYTES = 100L * 1024L * 1024L
+
+    /**
+     * Côté maximal d'une photo HEIF décodée. Une photo de 50 Mpx décodée en
+     * entier prend ~200 Mo : on la réduit à la source au lieu de la décoder
+     * puis de la recopier.
+     */
+    private const val MAX_DECODE_SIDE = 2048
 
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
     private val HEIF_EXTENSIONS = setOf("heic", "heif")
@@ -604,37 +609,41 @@ object SocialController {
                 "Photo HEIF non prise en charge sur cet appareil",
             )
         }
-        val bitmap = runCatching { BitmapFactory.decodeFile(sourcePath) }.getOrNull()
+        val bitmap = runCatching { decodeHeif(sourcePath) }.getOrNull()
             ?: throw SocialException(SocialException.INVALID_MEDIA, "Photo HEIF illisible")
-        val oriented = runCatching { applyOrientation(bitmap, sourcePath) }.getOrDefault(bitmap)
         val written = runCatching {
             java.io.File(targetPath).outputStream().use { out ->
-                oriented.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
             }
         }.getOrDefault(false)
+        runCatching { bitmap.recycle() }
         if (!written) {
             throw SocialException(SocialException.INVALID_MEDIA, "Impossible de convertir la photo")
         }
     }
 
-    /** Applique la rotation EXIF : une conversion HEIF → JPEG la perdrait sinon. */
-    private fun applyOrientation(bitmap: Bitmap, path: String): Bitmap {
-        val orientation = runCatching {
-            ExifInterface(path).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL,
-            )
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            else -> return bitmap
+    /**
+     * Décode le HEIF en visant au plus [MAX_DECODE_SIDE] px de côté.
+     *
+     * [ImageDecoder] applique l'orientation EXIF lui-même : la photo n'est ni
+     * couchée ni recopiée après coup.
+     */
+    private fun decodeHeif(path: String): Bitmap {
+        val source = ImageDecoder.createSource(java.io.File(path))
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetSampleSize(sampleSize(info.size.width, info.size.height))
         }
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    /** Puissance de 2 la plus grande qui garde le plus grand côté à ~[MAX_DECODE_SIDE] px. */
+    private fun sampleSize(width: Int, height: Int): Int {
+        val longest = maxOf(width, height)
+        var sample = 1
+        while (longest / (sample * 2) >= MAX_DECODE_SIDE) {
+            sample *= 2
+        }
+        return sample
     }
 
     /**
