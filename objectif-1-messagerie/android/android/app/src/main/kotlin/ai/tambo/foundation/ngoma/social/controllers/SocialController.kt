@@ -18,6 +18,7 @@ import ai.tambo.tmodeler.scheduler.TmsScope
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.os.Build
+import androidx.annotation.RequiresApi
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -57,11 +58,7 @@ object SocialController {
     /** 100 Mo : une vidéo de galerie dépasse souvent les 25 Mo d'origine. */
     private const val MAX_MEDIA_BYTES = 100L * 1024L * 1024L
 
-    /**
-     * Côté maximal d'une photo HEIF décodée. Une photo de 50 Mpx décodée en
-     * entier prend ~200 Mo : on la réduit à la source au lieu de la décoder
-     * puis de la recopier.
-     */
+    // Plus grand côté d'une photo HEIF décodée : 50 Mpx en entier prendraient ~200 Mo, on réduit dès le décodage
     private const val MAX_DECODE_SIDE = 2048
 
     private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
@@ -622,12 +619,8 @@ object SocialController {
         }
     }
 
-    /**
-     * Décode le HEIF en visant au plus [MAX_DECODE_SIDE] px de côté.
-     *
-     * [ImageDecoder] applique l'orientation EXIF lui-même : la photo n'est ni
-     * couchée ni recopiée après coup.
-     */
+    // Décode le HEIF réduit à MAX_DECODE_SIDE px au plus ; ImageDecoder tourne lui-même la photo d'après l'EXIF
+    @RequiresApi(Build.VERSION_CODES.P)
     private fun decodeHeif(path: String): Bitmap {
         val source = ImageDecoder.createSource(java.io.File(path))
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -636,11 +629,11 @@ object SocialController {
         }
     }
 
-    /** Puissance de 2 la plus grande qui garde le plus grand côté à ~[MAX_DECODE_SIDE] px. */
+    // Plus petite puissance de 2 qui ramène le plus grand côté à MAX_DECODE_SIDE px au plus (8160 px → 2040 px)
     private fun sampleSize(width: Int, height: Int): Int {
         val longest = maxOf(width, height)
         var sample = 1
-        while (longest / (sample * 2) >= MAX_DECODE_SIDE) {
+        while (longest / sample > MAX_DECODE_SIDE) {
             sample *= 2
         }
         return sample
