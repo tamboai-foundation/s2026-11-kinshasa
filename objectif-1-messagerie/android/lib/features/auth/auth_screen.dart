@@ -296,6 +296,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   ? null
                   : () => setState(() {
                       _isLogin = !_isLogin;
+                      _passwordController.clear();
                       _codeSent = false;
                       _codeController.clear();
                     }),
