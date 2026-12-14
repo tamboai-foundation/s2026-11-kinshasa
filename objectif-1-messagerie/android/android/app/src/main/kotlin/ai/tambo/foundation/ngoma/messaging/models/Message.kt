@@ -13,6 +13,7 @@ class Message : TModel<Message>() {
 
     var conversation = ModelField(Conversation::class)
     var sender = ModelField(User::class)
+    var replyTo = ModelField(Message::class).nullable()
     var content = TextField().default("")
     var sentAt = TimeField()
     var editedAt = TimeField().nullable()            // non null = modifié
@@ -21,6 +22,7 @@ class Message : TModel<Message>() {
 
     @TMignore var conversation_ by conversation
     @TMignore var sender_ by sender
+    @TMignore var replyTo_ by replyTo
     @TMignore var content_ by content
     @TMignore var sentAt_ by sentAt
     @TMignore var editedAt_ by editedAt

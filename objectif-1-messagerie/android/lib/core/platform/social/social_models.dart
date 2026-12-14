@@ -33,7 +33,10 @@ class VideoPost {
   final bool edited;
 
   bool get hasMedia => mediaPath.isNotEmpty;
-  bool get isImage => RegExp(r'\.(jpe?g|png|gif|webp|bmp|heic)$', caseSensitive: false).hasMatch(mediaPath);
+  /// `heic` et `heif` comptent comme images : sans cela une photo HEIF était
+  /// envoyée au lecteur vidéo et ne s'affichait jamais.
+  bool get isImage =>
+      RegExp(r'\.(jpe?g|png|gif|webp|bmp|hei[cf])$', caseSensitive: false).hasMatch(mediaPath);
 
   /// Identifiants des utilisateurs qui ont aimé la publication.
   final Set<int> likes;

@@ -17,23 +17,42 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  late final UsersBridge _users;
   late final TextEditingController _name;
   late final TextEditingController _bio;
+  // Profil enregistré montré dans les champs : un champ le suit tant que l'utilisateur n'y a pas touché
+  String _shownName = '';
+  String _shownBio = '';
   bool _saved = false;
 
   @override
   void initState() {
     super.initState();
-    final me = ref.read(usersBridgeProvider).me;
+    _users = ref.read(usersBridgeProvider);
+    final me = _users.me;
     _name = TextEditingController(text: me.name);
     _bio = TextEditingController(text: me.bio);
+    _shownName = me.name;
+    _shownBio = me.bio;
+    _users.addListener(_onProfileChanged);
   }
 
   @override
   void dispose() {
+    _users.removeListener(_onProfileChanged);
     _name.dispose();
     _bio.dispose();
     super.dispose();
+  }
+
+  // Le profil arrive du téléphone après l'ouverture de l'écran : on le met dans les champs non modifiés
+  void _onProfileChanged() {
+    if (!mounted) return;
+    final me = _users.me;
+    if (_name.text == _shownName && _name.text != me.name) _name.text = me.name;
+    if (_bio.text == _shownBio && _bio.text != me.bio) _bio.text = me.bio;
+    _shownName = me.name;
+    _shownBio = me.bio;
   }
 
   Future<void> _logout() async {
@@ -67,50 +86,59 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final videos = ref.watch(videoBridgeProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Profil')),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([users, videos]),
-        builder: (context, _) {
-          final me = users.me;
-          final mine = videos.userPosts(me.id);
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Row(
-                children: [
-                  SocialAvatar(name: me.name, size: 72),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(me.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                        Text('${mine.length} vidéo${mine.length > 1 ? 's' : ''} publiée${mine.length > 1 ? 's' : ''}'),
-                      ],
+      body: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        behavior: HitTestBehavior.translucent,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([users, videos]),
+          builder: (context, _) {
+            final me = users.me;
+            final mine = videos.userPosts(me.id);
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Row(
+                  children: [
+                    SocialAvatar(name: me.name, size: 72),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(me.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                          Text('${mine.length} vidéo${mine.length > 1 ? 's' : ''} publiée${mine.length > 1 ? 's' : ''}'),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nom')),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _bio,
-                minLines: 3,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: NgomaColors.brand,
-                  minimumSize: const Size.fromHeight(48),
+                  ],
                 ),
-                onPressed: () {
-                  users.updateMyProfile(name: _name.text, bio: _bio.text);
-                  setState(() => _saved = true);
-                },
-                child: Text(_saved ? 'Enregistré ✓' : 'Enregistrer'),
-              ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'Nom'),
+                  onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _bio,
+                  minLines: 3,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                  onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: NgomaColors.brand,
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
+                    users.updateMyProfile(name: _name.text, bio: _bio.text);
+                    setState(() => _saved = true);
+                  },
+                  child: Text(_saved ? 'Enregistré ✓' : 'Enregistrer'),
+                ),
               const SizedBox(height: 24),
               const Text('Mes vidéos', style: TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
@@ -145,6 +173,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           );
         },
       ),
-    );
+    ),
+  );
   }
 }

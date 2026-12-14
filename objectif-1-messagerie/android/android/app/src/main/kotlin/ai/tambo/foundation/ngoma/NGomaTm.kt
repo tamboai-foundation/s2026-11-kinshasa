@@ -1,5 +1,6 @@
 package ai.tambo.foundation.ngoma
 
+import ai.tambo.foundation.ngoma.media.MediaStorage
 import ai.tambo.foundation.ngoma.media.models.Media
 import ai.tambo.foundation.ngoma.messaging.models.Conversation
 import ai.tambo.foundation.ngoma.messaging.models.Message
@@ -9,8 +10,9 @@ import ai.tambo.foundation.ngoma.users.models.Session
 import ai.tambo.foundation.ngoma.users.models.User
 import ai.tambo.foundation.ngoma.users.models.UserStatusChange
 import ai.tambo.foundation.ngoma.social.models.Comment
+import ai.tambo.foundation.ngoma.social.models.CommentLike
 import ai.tambo.foundation.ngoma.social.models.Post
-import ai.tambo.foundation.ngoma.social.models.Reaction
+import ai.tambo.foundation.ngoma.social.models.PostLike
 import ai.tambo.tmodeler.db.Tcontext
 import ai.tambo.tmodeler.db.Tdb
 import ai.tambo.tmodeler.modeler.TModeler
@@ -22,7 +24,7 @@ import android.app.Application
  */
 object NGomaTm {
     /** Increment to restart every device from an empty database. */
-    const val DB_VERSION = 7
+    const val DB_VERSION = 9
 
     private var started = false
 
@@ -30,6 +32,9 @@ object NGomaTm {
     fun start(app: Application) {
         if (started) return
         started = true
+
+        // Doit précéder toute création de modèle : Media.file y fait référence.
+        MediaStorage.directory = java.io.File(app.filesDir, "media").absolutePath
 
         TModeler
             .start()
@@ -39,6 +44,7 @@ object NGomaTm {
                     .context(Tcontext(app))
                     .dbDir("db/")
                     .dbName("ngoma-$DB_VERSION")
+                    .mediaDir("media/")
                     // Module 1 · Gestion des utilisateurs
                     .accept(User().clazz().getPackage())
                     // Socle commun · Médias
@@ -61,9 +67,10 @@ object NGomaTm {
         Conversation.tms.commit()
         Message.tms.commit()
         Participant.tms.commit()
-        // Module 3 · Publications et interactions (Reaction pointe vers Post et Comment : eux d'abord)
+        // Module 3 · Publications et interactions (les j'aime pointent vers Post et Comment : eux d'abord)
         Post.tms.commit()
         Comment.tms.commit()
-        Reaction.tms.commit()
+        PostLike.tms.commit()
+        CommentLike.tms.commit()
     }
 }
