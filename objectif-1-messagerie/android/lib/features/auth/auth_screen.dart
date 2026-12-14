@@ -157,7 +157,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              lang.t('auth_welcome'),
+              _isLogin ? lang.t('auth_welcome') : lang.t('auth_join'),
               style: AppTheme.displayLg(color: AppTheme.getTextPrimary(isDark)),
             ),
             const SizedBox(height: 20),
