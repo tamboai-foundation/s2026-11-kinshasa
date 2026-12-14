@@ -85,6 +85,11 @@ object SocialController {
         if (excluded != null) visible = visible.filter(p.author ne excluded)
         // Compte supprimé : ses publications quittent le fil. On les retire au
         // lieu de les laisser visibles avec des réactions seulement bloquées.
+        // Une condition `ne` par compte supprimé, dans UNE seule requête. La
+        // liste ne contient que les comptes supprimés (pas toute la table) :
+        // c'est elle qui rend le coût indépendant du nombre d'utilisateurs.
+        // `filter(p.author into deleted)` a été essayé : TModeler 1.0.1 ne
+        // l'applique pas sur cette relation, le fil montrait encore Amina.
         for (author in deletedAuthors()) visible = visible.filter(p.author ne author)
         val posts = visible
             .order(-p._id)
@@ -92,7 +97,8 @@ object SocialController {
             .build()
             .toList()
         val likes = likesByPost(posts)
-        return posts.map { postDto(it, likes[localId(it)].orEmpty()) }
+        val counts = commentCounts(posts)
+        return posts.map { postDto(it, likes[localId(it)].orEmpty(), counts[localId(it)] ?: 0) }
     }
 
     /** Publications d'un utilisateur, la plus récente d'abord. */
@@ -109,7 +115,8 @@ object SocialController {
             .build()
             .toList()
         val likes = likesByPost(posts)
-        return posts.map { postDto(it, likes[localId(it)].orEmpty()) }
+        val counts = commentCounts(posts)
+        return posts.map { postDto(it, likes[localId(it)].orEmpty(), counts[localId(it)] ?: 0) }
     }
 
     // ─── Publications ───────────────────────────────────────────────────────
@@ -142,7 +149,7 @@ object SocialController {
 
         SocialSignals.emit(SocialSignals.FEED)
         SocialSignals.emit(SocialSignals.profile(localId(me)))
-        return postDto(post, emptyList())
+        return postDto(post, emptyList(), 0)
     }
 
     /** Seul l'auteur modifie sa publication. Une publication vide sans média est refusée. */
@@ -168,7 +175,7 @@ object SocialController {
         SocialSignals.emit(SocialSignals.post(postId))
         SocialSignals.emit(SocialSignals.FEED)
         SocialSignals.emit(SocialSignals.profile(localId(me)))
-        return postDto(post, likerIds(post))
+        return postDto(post, likerIds(post), commentCount(post))
     }
 
     /**
@@ -239,7 +246,7 @@ object SocialController {
         // un rechargement du fil (200 lignes + leurs likes) pour un j'aime est
         // disproportionné. Les autres écrans du fil sont prévenus par `post:X`.
         SocialSignals.emit(SocialSignals.post(postId))
-        return postDto(post, likerIds(post))
+        return postDto(post, likerIds(post), commentCount(post))
     }
 
     // ─── Commentaires ───────────────────────────────────────────────────────
@@ -509,6 +516,24 @@ object SocialController {
             .groupBy({ it.first }, { it.second })
     }
 
+    /** Nombre de commentaires visibles, une seule requête pour toute une page. */
+    context(_: TmsScope)
+    private fun commentCounts(posts: List<Post>): Map<Long, Int> {
+        if (posts.isEmpty()) return emptyMap()
+        val c = Comment.tms.lambda
+        return Comment.tms.with(c).lazy()
+            .filter((c.post into posts) and (c.deletedAt eq null))
+            .build()
+            .toList()
+            .mapNotNull { if (it.post.available()) localId(it.post_) else null }
+            .groupingBy { it }
+            .eachCount()
+    }
+
+    /** Nombre de commentaires visibles d'une publication seule (réponse d'une écriture). */
+    context(_: TmsScope)
+    private fun commentCount(post: Post): Int = commentCounts(listOf(post))[localId(post)] ?: 0
+
     context(_: TmsScope)
     private fun likesByComment(comments: List<Comment>): Map<Long, List<Long>> {
         if (comments.isEmpty()) return emptyMap()
@@ -662,7 +687,7 @@ object SocialController {
 
     // ─── Données envoyées à l'écran ─────────────────────────────────────────
 
-    private fun postDto(post: Post, likes: List<Long>): Map<String, Any?> = mapOf(
+    private fun postDto(post: Post, likes: List<Long>, commentCount: Int): Map<String, Any?> = mapOf(
         "id" to localId(post),
         "authorId" to authorId(post),
         "caption" to post.caption_,
@@ -670,6 +695,8 @@ object SocialController {
         "time" to iso(post.createdAt_),
         "edited" to post.updatedAt.exists(),
         "likes" to likes,
+        // Compteur prêt : l'écran n'a pas besoin de charger les commentaires d'une page pour l'afficher.
+        "commentCount" to commentCount,
     )
 
     private fun commentDto(comment: Comment, likes: List<Long>): Map<String, Any?> {
@@ -700,12 +727,16 @@ object SocialController {
 
     /**
      * Comptes supprimés : [feed] et [userPosts] écartent leurs publications.
-     * Le filtre est appliqué dans la requête (avant la page), pas après.
+     * Le filtre est appliqué dans la requête (avant la page), pas après. Seuls
+     * les comptes supprimés sont lus, jamais toute la table des utilisateurs.
      */
     context(_: TmsScope)
     private fun deletedAuthors(): List<User> {
         val u = User.tms.lambda
-        return User.tms.with(u).lazy().build().toList().filter { it.isDeleted() }
+        return User.tms.with(u).lazy()
+            .filter(u.status eq User.Status.DELETED.name)
+            .build()
+            .toList()
     }
 
     /**

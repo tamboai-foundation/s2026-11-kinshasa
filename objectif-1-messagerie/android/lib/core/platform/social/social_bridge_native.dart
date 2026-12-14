@@ -157,6 +157,8 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
       parentId: parentId,
     );
     _comments.putIfAbsent(postId, () => []).add(optimistic);
+    // Compteur juste tout de suite, le natif le renvoie ensuite.
+    _patchPost(postId, (p) => p.copyWith(commentCount: p.commentCount + 1));
     _notify();
     unawaited(_addComment(postId, optimistic, text.trim(), parentId));
   }
@@ -187,6 +189,14 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
       commentId,
       (c) => c.copyWith(text: '', deleted: true, likes: const {}),
     );
+    if (!current.deleted) {
+      _patchPost(
+        current.postId,
+        (p) => p.copyWith(
+          commentCount: p.commentCount > 0 ? p.commentCount - 1 : 0,
+        ),
+      );
+    }
     unawaited(
       _write(
         'removeComment',
@@ -487,8 +497,12 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
   // ─── Signaux ─────────────────────────────────────────────────────────────
 
   void _onSignal(String signal) {
-    if (signal == 'feed' || signal.startsWith('post:') ||
-        signal.startsWith('profile:')) {
+    // Un j'aime ou une réaction n'exige aucun rechargement : la réponse du
+    // natif contient déjà la publication à jour et `_replacePost` l'applique.
+    // Avant, un seul ❤️ relançait le fil et « Mes vidéos » (200 publications
+    // chacun, par pages de 50, plus les likes de chaque page).
+    if (signal.startsWith('post:')) return;
+    if (signal == 'feed' || signal.startsWith('profile:')) {
       unawaited(_refreshFeed());
       unawaited(_refreshMine());
       return;
@@ -587,6 +601,7 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
     time: DateTime.tryParse(map['time'] as String? ?? '') ?? DateTime.now(),
     edited: map['edited'] as bool? ?? false,
     likes: _ids(map['likes']),
+    commentCount: (map['commentCount'] as num?)?.toInt() ?? 0,
   );
 
   PostComment _comment(Map<String, dynamic> map) => PostComment(

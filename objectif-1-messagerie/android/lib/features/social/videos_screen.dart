@@ -334,14 +334,23 @@ class _VideoPage extends StatelessWidget {
     final me = users.me.id;
     final author = users.displayName(post.authorId);
     final liked = post.likes.contains(me);
-    final count = bridge.comments(post.id).where((c) => !c.deleted).length;
+    // Compteur fourni avec la publication : la page n'ouvre plus la liste des
+    // commentaires pour l'afficher (un appel natif par page du fil).
+    final count = post.commentCount;
     return Stack(
       fit: StackFit.expand,
       children: [
         if (post.hasMedia && post.isImage)
           ColoredBox(
             color: Colors.black,
-            child: Image.file(File(post.mediaPath), fit: BoxFit.contain),
+            // Décodage à la taille de l'écran : une photo de 4000 px ne prend
+            // pas ~48 Mo de mémoire pour un cadre de 1080 px.
+            child: Image.file(
+              File(post.mediaPath),
+              fit: BoxFit.contain,
+              cacheWidth:
+                  (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round(),
+            ),
           )
         else if (post.hasMedia)
           _PostVideo(path: post.mediaPath, active: active)
@@ -653,8 +662,18 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
           listenable: Listenable.merge([bridge, users]),
           builder: (context, _) {
             final all = bridge.comments(widget.postId);
+            // Une seule passe : réponses visibles groupées par parent. Avant,
+            // chaque commentaire relisait toute la liste (n² comparaisons à
+            // chaque reconstruction de la feuille).
+            final replies = <int, List<PostComment>>{};
+            for (final c in all) {
+              final parent = c.parentId;
+              if (!c.deleted && parent != null) {
+                replies.putIfAbsent(parent, () => []).add(c);
+              }
+            }
             final visible = all
-                .where((c) => !c.deleted || all.any((r) => r.parentId == c.id && !r.deleted))
+                .where((c) => !c.deleted || replies.containsKey(c.id))
                 .toList();
             final roots = visible.where((c) => c.parentId == null).toList();
 
@@ -736,7 +755,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                           children: [
                             for (final c in roots) ...[
                               line(c),
-                              for (final r in visible.where((x) => x.parentId == c.id))
+                              for (final r in replies[c.id] ?? const <PostComment>[])
                                 Padding(padding: const EdgeInsets.only(left: 42), child: line(r)),
                             ],
                           ],

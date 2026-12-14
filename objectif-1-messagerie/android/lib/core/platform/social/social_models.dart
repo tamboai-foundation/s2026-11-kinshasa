@@ -41,6 +41,10 @@ class VideoPost {
   /// Identifiants des utilisateurs qui ont aimé la publication.
   final Set<int> likes;
 
+  /// Nombre de commentaires visibles, donné par le natif avec la publication :
+  /// l'écran n'a pas à charger les commentaires pour afficher le compteur.
+  final int commentCount;
+
   const VideoPost({
     required this.id,
     required this.authorId,
@@ -49,9 +53,15 @@ class VideoPost {
     required this.time,
     this.edited = false,
     this.likes = const {},
+    this.commentCount = 0,
   });
 
-  VideoPost copyWith({String? caption, bool? edited, Set<int>? likes}) =>
+  VideoPost copyWith({
+    String? caption,
+    bool? edited,
+    Set<int>? likes,
+    int? commentCount,
+  }) =>
       VideoPost(
         id: id,
         authorId: authorId,
@@ -60,6 +70,7 @@ class VideoPost {
         time: time,
         edited: edited ?? this.edited,
         likes: likes ?? this.likes,
+        commentCount: commentCount ?? this.commentCount,
       );
 }
 
