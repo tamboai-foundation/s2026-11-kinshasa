@@ -487,8 +487,9 @@ class _PostVideoState extends State<_PostVideo> {
       await controller.initialize();
       await controller.setLooping(true);
       if (!mounted || _controller != controller) return;
-      setState(() => _ready = true);
       if (widget.active) await controller.play();
+      if (!mounted || _controller != controller) return;
+      setState(() => _ready = true);
     } catch (error) {
       debugPrint('Lecture vidéo impossible (${widget.path}) : $error');
     }
@@ -525,19 +526,57 @@ class _PostVideoState extends State<_PostVideo> {
     super.dispose();
   }
 
+  /// Pause ou reprise : un appui sur l'image de la vidéo visible.
+  Future<void> _togglePlay() async {
+    final controller = _controller;
+    if (controller == null || !_ready) return;
+    if (controller.value.isPlaying) {
+      await controller.pause();
+    } else {
+      await controller.play();
+    }
+    // Met à jour l'icône « lecture » affichée au centre.
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
+    if (!_ready || controller == null) {
+      return const ColoredBox(
+        color: Colors.black,
+        child: Center(child: CircularProgressIndicator(color: Colors.white)),
+      );
+    }
+    final playing = controller.value.isPlaying;
     return ColoredBox(
       color: Colors.black,
-      child: _ready && controller != null
-          ? Center(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _togglePlay,
+            child: Center(
               child: AspectRatio(
                 aspectRatio: controller.value.aspectRatio,
                 child: VideoPlayer(controller),
               ),
-            )
-          : const Center(child: CircularProgressIndicator(color: Colors.white)),
+            ),
+          ),
+          // Repère visuel seulement : l'appui passe sur la vidéo.
+          if (!playing)
+            IgnorePointer(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow, color: Colors.white, size: 44),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

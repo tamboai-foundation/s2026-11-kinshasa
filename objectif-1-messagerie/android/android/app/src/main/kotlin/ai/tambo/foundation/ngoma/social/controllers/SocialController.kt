@@ -81,8 +81,11 @@ object SocialController {
     ): List<Map<String, Any?>> {
         val p = Post.tms.lambda
         val excluded = excludeAuthorId?.let { userById(it) }
-        val live = Post.tms.with(p).lazy().filter(p.deletedAt eq null)
-        val visible = if (excluded == null) live else live.filter(p.author ne excluded)
+        var visible = Post.tms.with(p).lazy().filter(p.deletedAt eq null)
+        if (excluded != null) visible = visible.filter(p.author ne excluded)
+        // Compte supprimé : ses publications quittent le fil. On les retire au
+        // lieu de les laisser visibles avec des réactions seulement bloquées.
+        for (author in deletedAuthors()) visible = visible.filter(p.author ne author)
         val posts = visible
             .order(-p._id)
             .sub(limit.coerceIn(1, MAX_PAGE), offset.coerceAtLeast(0))
@@ -96,6 +99,8 @@ object SocialController {
     context(_: TmsScope)
     fun userPosts(userId: Long, offset: Int = 0, limit: Int = FEED_PAGE): List<Map<String, Any?>> {
         val author = userById(userId) ?: return emptyList()
+        // Profil d'un compte supprimé : plus aucune publication à montrer.
+        if (author.isDeleted()) return emptyList()
         val p = Post.tms.lambda
         val posts = Post.tms.with(p).lazy()
             .filter((p.author eq author) and (p.deletedAt eq null))
@@ -694,9 +699,18 @@ object SocialController {
     }
 
     /**
-     * Une publication dont l'auteur a supprimé son compte reste visible, mais
-     * elle n'accepte plus de réaction ni de commentaire : personne ne peut
-     * écrire dans le fil d'un compte disparu.
+     * Comptes supprimés : [feed] et [userPosts] écartent leurs publications.
+     * Le filtre est appliqué dans la requête (avant la page), pas après.
+     */
+    context(_: TmsScope)
+    private fun deletedAuthors(): List<User> {
+        val u = User.tms.lambda
+        return User.tms.with(u).lazy().build().toList().filter { it.isDeleted() }
+    }
+
+    /**
+     * Dernier filet : une écriture sur une publication d'un compte supprimé
+     * reste refusée, même si le filtre du fil a laissé passer la ligne.
      */
     private fun ensureAuthorActive(post: Post, action: String) {
         val author = if (post.author.available()) post.author_ else null
