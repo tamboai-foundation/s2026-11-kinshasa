@@ -106,10 +106,24 @@ class _VideosScreenState extends ConsumerState<VideosScreen> with RouteAware {
     if (_controller.hasClients) _controller.jumpToPage(0);
   }
 
+  Future<void> _openProfile(int userId) async {
+    setState(() => _covered = true);
+    await context.push('/people/$userId');
+    if (mounted) setState(() => _covered = false);
+  }
+
+  Future<void> _openComments(int postId) async {
+    setState(() => _covered = true);
+    await showCommentsSheet(context, postId, onOpenProfile: _openProfile);
+    if (mounted) setState(() => _covered = false);
+  }
+
   Future<void> _publish() async {
+    setState(() => _covered = true);
     final published = await Navigator.of(context).push<bool>(
       MaterialPageRoute(fullscreenDialog: true, builder: (_) => const PublishScreen()),
     );
+    if (mounted) setState(() => _covered = false);
     if (published == true && mounted) {
       // La publication est la sienne : elle n'apparaît que dans « Mes vidéos ».
       setState(() {
@@ -160,6 +174,8 @@ class _VideosScreenState extends ConsumerState<VideosScreen> with RouteAware {
                     active: i == _page && !_covered,
                     bridge: bridge,
                     users: users,
+                    onOpenProfile: _openProfile,
+                    onOpenComments: _openComments,
                   ),
                 ),
               SafeArea(
@@ -298,6 +314,8 @@ class _VideoPage extends StatelessWidget {
   final bool active;
   final VideoBridge bridge;
   final UsersBridge users;
+  final ValueChanged<int> onOpenProfile;
+  final ValueChanged<int> onOpenComments;
 
   const _VideoPage({
     super.key,
@@ -305,6 +323,8 @@ class _VideoPage extends StatelessWidget {
     required this.active,
     required this.bridge,
     required this.users,
+    required this.onOpenProfile,
+    required this.onOpenComments,
   });
 
   Future<void> _edit(BuildContext context) async {
@@ -375,7 +395,7 @@ class _VideoPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 GestureDetector(
-                  onTap: () => context.push('/people/${post.authorId}'),
+                  onTap: () => onOpenProfile(post.authorId),
                   child: Row(
                     children: [
                       SocialAvatar(name: author, size: 32),
@@ -412,7 +432,7 @@ class _VideoPage extends StatelessWidget {
               _Action(
                 icon: '💬',
                 label: '$count',
-                onTap: () => showCommentsSheet(context, post.id),
+                onTap: () => onOpenComments(post.id),
               ),
               if (post.authorId == me) ...[
                 const SizedBox(height: 18),
@@ -547,18 +567,23 @@ class _PostVideoState extends State<_PostVideo> {
 }
 
 /// Commentaires et réponses d'une publication : ajouter, répondre, aimer, modifier et supprimer les siens.
-Future<void> showCommentsSheet(BuildContext context, int postId) =>
+Future<void> showCommentsSheet(
+  BuildContext context,
+  int postId, {
+  required ValueChanged<int> onOpenProfile,
+}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => _CommentsSheet(postId: postId),
+      builder: (context) => _CommentsSheet(postId: postId, onOpenProfile: onOpenProfile),
     );
 
 class _CommentsSheet extends ConsumerStatefulWidget {
   final int postId;
+  final ValueChanged<int> onOpenProfile;
 
-  const _CommentsSheet({required this.postId});
+  const _CommentsSheet({required this.postId, required this.onOpenProfile});
 
   @override
   ConsumerState<_CommentsSheet> createState() => _CommentsSheetState();
@@ -631,7 +656,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                   GestureDetector(
                     onTap: () {
                       Navigator.pop(context);
-                      context.push('/people/${c.authorId}');
+                      widget.onOpenProfile(c.authorId);
                     },
                     child: SocialAvatar(name: name(c.authorId), size: 32),
                   ),
@@ -643,7 +668,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                         GestureDetector(
                           onTap: () {
                             Navigator.pop(context);
-                            context.push('/people/${c.authorId}');
+                            widget.onOpenProfile(c.authorId);
                           },
                           child: Text(
                             '${name(c.authorId)}  ·  ${timeAgo(c.time)}${c.edited ? ' · modifié' : ''}',
