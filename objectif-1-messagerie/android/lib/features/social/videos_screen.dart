@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:ngoma/core/platform/social/social_bridge.dart';
 import 'package:ngoma/core/platform/social/social_bridge_native.dart';
@@ -373,17 +374,20 @@ class _VideoPage extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    SocialAvatar(name: author, size: 32),
-                    const SizedBox(width: 8),
-                    Text(author, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 8),
-                    Text(
-                      timeAgo(post.time) + (post.edited ? ' · modifié' : ''),
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                  ],
+                GestureDetector(
+                  onTap: () => context.push('/people/${post.authorId}'),
+                  child: Row(
+                    children: [
+                      SocialAvatar(name: author, size: 32),
+                      const SizedBox(width: 8),
+                      Text(author, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 8),
+                      Text(
+                        timeAgo(post.time) + (post.edited ? ' · modifié' : ''),
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                  ),
                 ),
                 if (post.hasMedia && post.caption.isNotEmpty)
                   Padding(
@@ -624,15 +628,27 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SocialAvatar(name: name(c.authorId), size: 32),
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.push('/people/${c.authorId}');
+                    },
+                    child: SocialAvatar(name: name(c.authorId), size: 32),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${name(c.authorId)}  ·  ${timeAgo(c.time)}${c.edited ? ' · modifié' : ''}',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        GestureDetector(
+                          onTap: () {
+                            Navigator.pop(context);
+                            context.push('/people/${c.authorId}');
+                          },
+                          child: Text(
+                            '${name(c.authorId)}  ·  ${timeAgo(c.time)}${c.edited ? ' · modifié' : ''}',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
                         ),
                         if (c.deleted)
                           const Text('Commentaire supprimé', style: TextStyle(fontStyle: FontStyle.italic))
