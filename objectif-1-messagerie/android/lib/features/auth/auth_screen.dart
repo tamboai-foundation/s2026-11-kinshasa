@@ -157,7 +157,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              lang.t('auth_welcome'),
+              _isLogin ? lang.t('auth_welcome') : lang.t('auth_join'),
               style: AppTheme.displayLg(color: AppTheme.getTextPrimary(isDark)),
             ),
             const SizedBox(height: 20),
@@ -296,6 +296,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   ? null
                   : () => setState(() {
                       _isLogin = !_isLogin;
+                      _passwordController.clear();
                       _codeSent = false;
                       _codeController.clear();
                     }),
@@ -374,7 +375,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           _identifierController.text = registeredEmail;
           _passwordController.clear();
         });
-        NgomaSnackbar.showWarning(
+        NgomaSnackbar.showSuccess(
           context,
           'Compte créé avec succès. Veuillez vous connecter.',
         );
@@ -387,7 +388,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       // _finishNavigation();
     } catch (error) {
       if (!mounted) return;
-      NgomaSnackbar.showWarning(
+      NgomaSnackbar.showError(
         context,
         error is PlatformException
             ? (error.message ?? error.code)
@@ -404,13 +405,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     try {
       await ref.read(userProvider.notifier).requestSignupCode(email);
       if (!mounted) return;
-      NgomaSnackbar.showWarning(
+      NgomaSnackbar.showSuccess(
         context,
         'Un nouveau code vient d’être envoyé à $email.',
       );
     } catch (error) {
       if (!mounted) return;
-      NgomaSnackbar.showWarning(
+      NgomaSnackbar.showError(
         context,
         error is PlatformException
             ? (error.message ?? error.code)
@@ -441,7 +442,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         return;
       }
       final lang = ref.read(languageProvider);
-      NgomaSnackbar.showWarning(
+      NgomaSnackbar.showError(
         context,
         error is PlatformException &&
                 (error.code == 'ACCOUNT_SOCIAL_NOT_CONFIGURED' ||
@@ -479,7 +480,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       context.go('/hub');
     } catch (error) {
       if (!mounted) return;
-      NgomaSnackbar.showWarning(
+      NgomaSnackbar.showError(
         context,
         error is PlatformException
             ? (error.message ?? error.code)

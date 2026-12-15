@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:ngoma/core/platform/social/social_bridge.dart';
 import 'package:ngoma/core/platform/social/social_bridge_native.dart';
@@ -105,10 +106,22 @@ class _VideosScreenState extends ConsumerState<VideosScreen> with RouteAware {
     if (_controller.hasClients) _controller.jumpToPage(0);
   }
 
+  Future<void> _openProfile(int userId) async {
+    setState(() => _covered = true);
+    await context.push('/people/$userId');
+    if (mounted) setState(() => _covered = false);
+  }
+
+  Future<void> _openComments(int postId) async {
+    await showCommentsSheet(context, postId, onOpenProfile: _openProfile);
+  }
+
   Future<void> _publish() async {
+    setState(() => _covered = true);
     final published = await Navigator.of(context).push<bool>(
       MaterialPageRoute(fullscreenDialog: true, builder: (_) => const PublishScreen()),
     );
+    if (mounted) setState(() => _covered = false);
     if (published == true && mounted) {
       // La publication est la sienne : elle n'apparaît que dans « Mes vidéos ».
       setState(() {
@@ -159,6 +172,8 @@ class _VideosScreenState extends ConsumerState<VideosScreen> with RouteAware {
                     active: i == _page && !_covered,
                     bridge: bridge,
                     users: users,
+                    onOpenProfile: _openProfile,
+                    onOpenComments: _openComments,
                   ),
                 ),
               SafeArea(
@@ -297,6 +312,8 @@ class _VideoPage extends StatelessWidget {
   final bool active;
   final VideoBridge bridge;
   final UsersBridge users;
+  final ValueChanged<int> onOpenProfile;
+  final ValueChanged<int> onOpenComments;
 
   const _VideoPage({
     super.key,
@@ -304,6 +321,8 @@ class _VideoPage extends StatelessWidget {
     required this.active,
     required this.bridge,
     required this.users,
+    required this.onOpenProfile,
+    required this.onOpenComments,
   });
 
   Future<void> _edit(BuildContext context) async {
@@ -373,17 +392,20 @@ class _VideoPage extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    SocialAvatar(name: author, size: 32),
-                    const SizedBox(width: 8),
-                    Text(author, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 8),
-                    Text(
-                      timeAgo(post.time) + (post.edited ? ' · modifié' : ''),
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                  ],
+                GestureDetector(
+                  onTap: () => onOpenProfile(post.authorId),
+                  child: Row(
+                    children: [
+                      SocialAvatar(name: author, size: 32),
+                      const SizedBox(width: 8),
+                      Text(author, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 8),
+                      Text(
+                        timeAgo(post.time) + (post.edited ? ' · modifié' : ''),
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                  ),
                 ),
                 if (post.hasMedia && post.caption.isNotEmpty)
                   Padding(
@@ -408,7 +430,7 @@ class _VideoPage extends StatelessWidget {
               _Action(
                 icon: '💬',
                 label: '$count',
-                onTap: () => showCommentsSheet(context, post.id),
+                onTap: () => onOpenComments(post.id),
               ),
               if (post.authorId == me) ...[
                 const SizedBox(height: 18),
@@ -543,18 +565,23 @@ class _PostVideoState extends State<_PostVideo> {
 }
 
 /// Commentaires et réponses d'une publication : ajouter, répondre, aimer, modifier et supprimer les siens.
-Future<void> showCommentsSheet(BuildContext context, int postId) =>
+Future<void> showCommentsSheet(
+  BuildContext context,
+  int postId, {
+  required ValueChanged<int> onOpenProfile,
+}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => _CommentsSheet(postId: postId),
+      builder: (context) => _CommentsSheet(postId: postId, onOpenProfile: onOpenProfile),
     );
 
 class _CommentsSheet extends ConsumerStatefulWidget {
   final int postId;
+  final ValueChanged<int> onOpenProfile;
 
-  const _CommentsSheet({required this.postId});
+  const _CommentsSheet({required this.postId, required this.onOpenProfile});
 
   @override
   ConsumerState<_CommentsSheet> createState() => _CommentsSheetState();
@@ -624,15 +651,27 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SocialAvatar(name: name(c.authorId), size: 32),
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.pop(context);
+                      widget.onOpenProfile(c.authorId);
+                    },
+                    child: SocialAvatar(name: name(c.authorId), size: 32),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${name(c.authorId)}  ·  ${timeAgo(c.time)}${c.edited ? ' · modifié' : ''}',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        GestureDetector(
+                          onTap: () {
+                            Navigator.pop(context);
+                            widget.onOpenProfile(c.authorId);
+                          },
+                          child: Text(
+                            '${name(c.authorId)}  ·  ${timeAgo(c.time)}${c.edited ? ' · modifié' : ''}',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
                         ),
                         if (c.deleted)
                           const Text('Commentaire supprimé', style: TextStyle(fontStyle: FontStyle.italic))
