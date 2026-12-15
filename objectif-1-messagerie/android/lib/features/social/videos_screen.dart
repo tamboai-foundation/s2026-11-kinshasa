@@ -113,9 +113,7 @@ class _VideosScreenState extends ConsumerState<VideosScreen> with RouteAware {
   }
 
   Future<void> _openComments(int postId) async {
-    setState(() => _covered = true);
     await showCommentsSheet(context, postId, onOpenProfile: _openProfile);
-    if (mounted) setState(() => _covered = false);
   }
 
   Future<void> _publish() async {
