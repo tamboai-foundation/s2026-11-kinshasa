@@ -439,6 +439,13 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
       unawaited(_reloadComments(postId));
     } catch (e) {
       _comments[postId]?.removeWhere((c) => c.id == optimistic.id);
+      // Le commentaire optimiste est retiré : le compteur redescend aussi.
+      _patchPost(
+        postId,
+        (p) => p.copyWith(
+          commentCount: p.commentCount > 0 ? p.commentCount - 1 : 0,
+        ),
+      );
       _notify();
       _fail('addComment', e);
       unawaited(_reloadComments(postId));

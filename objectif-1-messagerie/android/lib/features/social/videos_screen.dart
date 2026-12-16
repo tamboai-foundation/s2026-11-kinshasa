@@ -517,9 +517,12 @@ class _PostVideoState extends State<_PostVideo> {
   @override
   void didUpdateWidget(covariant _PostVideo old) {
     super.didUpdateWidget(old);
-    if (widget.active) {
+    // Seul le passage de « page inactive » à « page active » démarre la
+    // lecture. Avant, toute reconstruction (j'aime, commentaire, reprise du
+    // fil) rappelait play() et une vidéo mise en pause repartait seule.
+    if (widget.active && !old.active) {
       _start();
-    } else if (_controller != null) {
+    } else if (!widget.active && old.active && _controller != null) {
       _stop();
     }
   }
