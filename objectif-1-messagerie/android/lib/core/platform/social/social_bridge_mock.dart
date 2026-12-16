@@ -126,14 +126,20 @@ class VideoBridgeMock extends ChangeNotifier implements VideoBridge {
   List<VideoPost> _sorted() =>
       [..._posts]..sort((a, b) => b.time.compareTo(a.time));
 
+  /// Compteur de commentaires : le mock le recalcule à la lecture, comme le
+  /// natif le renvoie avec chaque publication.
+  VideoPost _withCount(VideoPost p) => p.copyWith(
+    commentCount: _notes.where((c) => c.postId == p.id && !c.deleted).length,
+  );
+
   /// « Pour vous » : les publications des autres utilisateurs.
   @override
   List<VideoPost> feed() =>
-      _sorted().where((p) => p.authorId != mockMeId).toList();
+      _sorted().where((p) => p.authorId != mockMeId).map(_withCount).toList();
 
   @override
   List<VideoPost> userPosts(int userId) =>
-      _sorted().where((p) => p.authorId == userId).toList();
+      _sorted().where((p) => p.authorId == userId).map(_withCount).toList();
 
   @override
   VideoPost publish({required String caption, String? mediaPath}) {

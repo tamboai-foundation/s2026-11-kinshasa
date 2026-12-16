@@ -353,14 +353,23 @@ class _VideoPage extends StatelessWidget {
     final me = users.me.id;
     final author = users.displayName(post.authorId);
     final liked = post.likes.contains(me);
-    final count = bridge.comments(post.id).where((c) => !c.deleted).length;
+    // Compteur fourni avec la publication : la page n'ouvre plus la liste des
+    // commentaires pour l'afficher (un appel natif par page du fil).
+    final count = post.commentCount;
     return Stack(
       fit: StackFit.expand,
       children: [
         if (post.hasMedia && post.isImage)
           ColoredBox(
             color: Colors.black,
-            child: Image.file(File(post.mediaPath), fit: BoxFit.contain),
+            // Décodage à la taille de l'écran : une photo de 4000 px ne prend
+            // pas ~48 Mo de mémoire pour un cadre de 1080 px.
+            child: Image.file(
+              File(post.mediaPath),
+              fit: BoxFit.contain,
+              cacheWidth:
+                  (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round(),
+            ),
           )
         else if (post.hasMedia)
           _PostVideo(path: post.mediaPath, active: active)
@@ -509,8 +518,9 @@ class _PostVideoState extends State<_PostVideo> {
       await controller.initialize();
       await controller.setLooping(true);
       if (!mounted || _controller != controller) return;
-      setState(() => _ready = true);
       if (widget.active) await controller.play();
+      if (!mounted || _controller != controller) return;
+      setState(() => _ready = true);
     } catch (error) {
       debugPrint('Lecture vidéo impossible (${widget.path}) : $error');
     }
@@ -529,9 +539,12 @@ class _PostVideoState extends State<_PostVideo> {
   @override
   void didUpdateWidget(covariant _PostVideo old) {
     super.didUpdateWidget(old);
-    if (widget.active) {
+    // Seul le passage de « page inactive » à « page active » démarre la
+    // lecture. Avant, toute reconstruction (j'aime, commentaire, reprise du
+    // fil) rappelait play() et une vidéo mise en pause repartait seule.
+    if (widget.active && !old.active) {
       _start();
-    } else if (_controller != null) {
+    } else if (!widget.active && old.active && _controller != null) {
       _stop();
     }
   }
@@ -547,19 +560,57 @@ class _PostVideoState extends State<_PostVideo> {
     super.dispose();
   }
 
+  /// Pause ou reprise : un appui sur l'image de la vidéo visible.
+  Future<void> _togglePlay() async {
+    final controller = _controller;
+    if (controller == null || !_ready) return;
+    if (controller.value.isPlaying) {
+      await controller.pause();
+    } else {
+      await controller.play();
+    }
+    // Met à jour l'icône « lecture » affichée au centre.
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
+    if (!_ready || controller == null) {
+      return const ColoredBox(
+        color: Colors.black,
+        child: Center(child: CircularProgressIndicator(color: Colors.white)),
+      );
+    }
+    final playing = controller.value.isPlaying;
     return ColoredBox(
       color: Colors.black,
-      child: _ready && controller != null
-          ? Center(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _togglePlay,
+            child: Center(
               child: AspectRatio(
                 aspectRatio: controller.value.aspectRatio,
                 child: VideoPlayer(controller),
               ),
-            )
-          : const Center(child: CircularProgressIndicator(color: Colors.white)),
+            ),
+          ),
+          // Repère visuel seulement : l'appui passe sur la vidéo.
+          if (!playing)
+            IgnorePointer(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow, color: Colors.white, size: 44),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -641,8 +692,18 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
           listenable: Listenable.merge([bridge, users]),
           builder: (context, _) {
             final all = bridge.comments(widget.postId);
+            // Une seule passe : réponses visibles groupées par parent. Avant,
+            // chaque commentaire relisait toute la liste (n² comparaisons à
+            // chaque reconstruction de la feuille).
+            final replies = <int, List<PostComment>>{};
+            for (final c in all) {
+              final parent = c.parentId;
+              if (!c.deleted && parent != null) {
+                replies.putIfAbsent(parent, () => []).add(c);
+              }
+            }
             final visible = all
-                .where((c) => !c.deleted || all.any((r) => r.parentId == c.id && !r.deleted))
+                .where((c) => !c.deleted || replies.containsKey(c.id))
                 .toList();
             final roots = visible.where((c) => c.parentId == null).toList();
 
@@ -736,7 +797,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                           children: [
                             for (final c in roots) ...[
                               line(c),
-                              for (final r in visible.where((x) => x.parentId == c.id))
+                              for (final r in replies[c.id] ?? const <PostComment>[])
                                 Padding(padding: const EdgeInsets.only(left: 42), child: line(r)),
                             ],
                           ],
