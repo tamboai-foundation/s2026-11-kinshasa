@@ -61,6 +61,14 @@ class VideoBridgeNative extends ChangeNotifier implements VideoBridge {
   /// Dernière erreur du canal, pour le diagnostic (`null` si tout va bien).
   String? lastError;
 
+  /// Lit l'erreur en attente et l'efface : un refus s'affiche une seule fois et
+  /// ne doit pas revenir au prochain rafraîchissement (j'aime, autre écran…).
+  String? takeLastError() {
+    final error = lastError;
+    lastError = null;
+    return error;
+  }
+
   // ─── Lectures ────────────────────────────────────────────────────────────
 
   @override
