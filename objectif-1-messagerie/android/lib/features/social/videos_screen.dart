@@ -67,7 +67,9 @@ class _VideosScreenState extends ConsumerState<VideosScreen> with RouteAware {
   /// bridge publie son dernier message, affiché une seule fois par erreur.
   void _reportError() {
     final bridge = _bridge;
-    final error = bridge is VideoBridgeNative ? bridge.lastError : null;
+    // L'erreur est consommée : un ancien refus (média trop volumineux…) ne se
+    // réaffiche pas au prochain j'aime ni sur un écran reconstruit.
+    final error = bridge is VideoBridgeNative ? bridge.takeLastError() : null;
     if (error == null) {
       // Message déjà montré : le même refus doit pouvoir s'afficher encore.
       _shownError = null;
